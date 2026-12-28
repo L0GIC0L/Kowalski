@@ -30,10 +30,9 @@ data class UiPrefs(
     val reduceMotion: Boolean = false,
     val haptics: HapticStrength = HapticStrength.LIGHT,
 
-    /** Who the person is to the others, and the secret by which a host knows them again. */
+    /** Who the person is to the others. */
     val name: String = "",
     val face: String = "\uD83D\uDC27",
-    val key: String = "",
 
     val guide: Guide = Guide.HEADPHONES,
     /** Moves everything that is recorded, in ms, for headphones that are late. */
@@ -61,10 +60,17 @@ fun File.replaceText(text: String) {
     if (!draft.renameTo(this)) { delete(); draft.renameTo(this) }
 }
 
-class Prefs(private val file: File) {
-    private val all = MutableStateFlow(runCatching { AppJson.decodeFromString(UiPrefs.serializer(), file.readText()) }.getOrDefault(UiPrefs()).let { if (it.key.isEmpty()) it.copy(key = UUID.randomUUID().toString()) else it })
+/** What the person has chosen, in [file]. [secret] holds what belongs to this phone alone. */
+class Prefs(private val file: File, private val secret: File) {
+    private val all = MutableStateFlow(runCatching { AppJson.decodeFromString(UiPrefs.serializer(), file.readText()) }.getOrDefault(UiPrefs()))
     val state: StateFlow<UiPrefs> = all.asStateFlow()
     val now: UiPrefs get() = all.value
+
+    /**
+     * The secret by which a host knows this phone again. Android copies the settings to the other phones of the same person,
+     * and with this among them a host would take a guest for itself.
+     */
+    val key: String by lazy { runCatching { secret.readText() }.getOrNull()?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString().also { runCatching { secret.replaceText(it) } } }
 
     init { save() }
 

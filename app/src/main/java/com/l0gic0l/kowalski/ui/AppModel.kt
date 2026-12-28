@@ -42,6 +42,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -297,7 +298,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Fetches a request that somebody in this Wi-Fi offers. */
     fun fetchRequest(from: Found, onDone: (Request) -> Unit) = attempt("Fetching the request") {
         val file = File(app.cacheDir, "fetched")
-        try { Postbox.fetch(from.address, from.port, file, app.nearby::socket); unpacked(file) { kind, at -> if (kind != Pack.REQUEST) throw Trouble("That is no request."); onDone(withContext(Dispatchers.IO) { posts.openRequest(at, from.address, from.port) }) } } finally { file.delete() }
+        try { Postbox.fetch(from.address, from.port, file, { app.nearby.socket(from.address) }); unpacked(file) { kind, at -> if (kind != Pack.REQUEST) throw Trouble("That is no request."); onDone(withContext(Dispatchers.IO) { posts.openRequest(at, from.address, from.port) }) } } finally { file.delete() }
     }
 
     /** Brings the answer over Wi-Fi to whoever asked. */
@@ -307,7 +308,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val file = File(app.cacheDir, "answer")
         try {
             withContext(Dispatchers.IO) { posts.write(r, a, file) }
-            try { Postbox.bring(address, near?.port ?: r.port, file, app.nearby::socket) } catch (e: java.net.SocketException) { throw Trouble("${r.from} does not answer in this Wi-Fi. Send it as a file.", e) } catch (e: java.net.SocketTimeoutException) { throw Trouble("${r.from} does not answer in this Wi-Fi. Send it as a file.", e) }
+            try { Postbox.bring(address, near?.port ?: r.port, file, { app.nearby.socket(address) }) } catch (e: java.net.SocketException) { throw Trouble("${r.from} does not answer in this Wi-Fi. Send it as a file.", e) } catch (e: java.net.SocketTimeoutException) { throw Trouble("${r.from} does not answer in this Wi-Fi. Send it as a file.", e) }
             posts.sent(r.id)
             tell("${r.from} has your recording")
         } finally { file.delete() }
@@ -320,7 +321,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val at = box()
         val desk = Desk(r, roles, p.name.ifEmpty { "Me" }, p.face, posts, at) { take, timing ->
             attempt("Keeping the recording") {
-                val a = Answer(r.id, idOf(p.key + r.id), p.name.ifEmpty { "Somebody" }, p.face, roles, System.currentTimeMillis(), timing)
+                val a = Answer(r.id, idOf(app.prefs.key + r.id), p.name.ifEmpty { "Somebody" }, p.face, roles, System.currentTimeMillis(), timing)
                 val now = withContext(Dispatchers.IO) { posts.answer(r.id, a, take) }
                 leave()
                 if (r.mine) arrived(now) else if (r.address != null) handIn(now, now.answers.first())
@@ -355,6 +356,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** The code by which others get in, while this phone hosts. */
     private val roomCode = MutableStateFlow<String?>(null)
     val code: StateFlow<String?> = roomCode.asStateFlow()
+    /** This phone hosts for others, but is in no network where they could reach it. */
+    private val apart = MutableStateFlow(false)
+    val unreachable: StateFlow<Boolean> = apart.asStateFlow()
     private var telling: Job? = null
 
     private var showWork: Int? = null
@@ -369,7 +373,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val p = prefs.value
         val box = box()
         lateinit var host: Host
-        host = Host(p.name.ifEmpty { "Skipper" }, p.face, p.key, box, files = { name ->
+        host = Host(p.name.ifEmpty { "Skipper" }, p.face, app.prefs.key, box, files = { name ->
             val s = host.show.value
             val c = s?.clip
             when {
@@ -384,7 +388,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (!alone) {
             host.open()
             telling = viewModelScope.launch {
-                roomCode.value = withContext(Dispatchers.IO) { Code.here() }?.let { Code.of(it, host.port) }
+                // The phone may get into a Wi-Fi, or open its hotspot, while the show is open already.
+                launch { while (true) { roomCode.value = withContext(Dispatchers.IO) { Code.here() }?.let { Code.of(it, host.port) }; apart.value = roomCode.value == null; delay(3_000) } }
                 // A locked room is not to be found.
                 host.show.filterNotNull().map { it.locked to it.name }.distinctUntilChanged().collect { (locked, name) -> if (locked) app.finder.hush() else app.finder.tell(name, host.port) }
             }
@@ -399,7 +404,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun join(address: String, port: Int) {
         leave()
         val p = prefs.value
-        val guest = Guest(address, port, p.name.ifEmpty { "Private" }, p.face, p.key, app.finder::socket)
+        val guest = Guest(address, port, p.name.ifEmpty { "Private" }, p.face, app.prefs.key, { app.finder.socket(address) })
         guest.open()
         enter(Session(app, guest, shelf, app.maker, app.studio, app.prefs, box()), "You are in a show")
     }
@@ -410,6 +415,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun leave() {
         telling?.cancel()
         roomCode.value = null
+        apart.value = false
         playing.value?.let { it.close(); app.finder.hush() }
         playing.value = null
         showWork?.let(app.backstage::end)

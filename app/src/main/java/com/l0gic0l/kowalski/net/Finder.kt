@@ -6,12 +6,18 @@ import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.os.Build
 import com.l0gic0l.kowalski.data.Journal
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,19 +67,14 @@ class Finder(private val context: Context, /** Shows and requests are looked for
         if (looking != null) return
         seen.value = emptyList()
         runCatching { ears.acquire() }
-        // Android resolves only one name at a time.
-        val names = Channel<NsdServiceInfo>(Channel.UNLIMITED)
-        val job = scope.launch(Dispatchers.Default) {
-            for (i in names) {
-                val r = one.withLock { withTimeoutOrNull(5_000) { resolve(i) } } ?: continue
-                @Suppress("DEPRECATION") val address = (r.host as? Inet4Address)?.hostAddress ?: continue
-                seen.update { all -> all.filter { it.name != i.serviceName } + Found(i.serviceName, address, r.port) }
-            }
-        }
+        val searches = ConcurrentHashMap<String, Job>()
+        val job = SupervisorJob(scope.coroutineContext[Job])
+        val at = CoroutineScope(scope.coroutineContext + job + Dispatchers.Default)
+        fun gone(name: String) { searches.remove(name)?.cancel(); seen.update { all -> all.filter { it.name != name } } }
         val l = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(type: String) = Unit
-            override fun onServiceFound(i: NsdServiceInfo) { names.trySend(i) }
-            override fun onServiceLost(i: NsdServiceInfo) { seen.update { all -> all.filter { it.name != i.serviceName } } }
+            override fun onServiceFound(i: NsdServiceInfo) { searches.put(i.serviceName, at.launch { follow(i) })?.cancel() }
+            override fun onServiceLost(i: NsdServiceInfo) = gone(i.serviceName)
             override fun onDiscoveryStopped(type: String) { job.cancel() }
             override fun onStartDiscoveryFailed(type: String, error: Int) { Journal.note("Finder", "Cannot look: $error"); job.cancel() }
             override fun onStopDiscoveryFailed(type: String, error: Int) { job.cancel() }
@@ -84,6 +85,34 @@ class Finder(private val context: Context, /** Shows and requests are looked for
 
     fun rest() { if (--lookers > 0) return; lookers = 0; looking?.let { runCatching { nsd.stopServiceDiscovery(it) } }; looking = null; if (told == null) runCatching { ears.release() } }
 
+    /** Learns where [i] is, and hears of it when that changes, until the coroutine is cancelled. */
+    private suspend fun follow(i: NsdServiceInfo) {
+        fun at(port: Int, addresses: List<InetAddress>) {
+            // A link-local address only means something together with the Wi-Fi it is in, which its text names.
+            val best = addresses.firstOrNull { it is Inet4Address } ?: addresses.firstOrNull { !it.isLinkLocalAddress } ?: addresses.firstOrNull()
+            val address = best?.hostAddress ?: return Journal.note("Finder", "${i.serviceType} without an address")
+            seen.update { all -> all.filter { it.name != i.serviceName } + Found(i.serviceName, address, port) }
+        }
+        if (Build.VERSION.SDK_INT >= 34) {
+            val l = object : NsdManager.ServiceInfoCallback {
+                override fun onServiceInfoCallbackRegistrationFailed(error: Int) = Journal.note("Finder", "Cannot ask where it is: $error")
+                override fun onServiceUpdated(now: NsdServiceInfo) = at(now.port, now.hostAddresses)
+                override fun onServiceLost() = Unit
+                override fun onServiceInfoCallbackUnregistered() = Unit
+            }
+            nsd.registerServiceInfoCallback(i, Runnable::run, l)
+            try { awaitCancellation() } finally { runCatching { nsd.unregisterServiceInfoCallback(l) } }
+        }
+        // Older ones answer one question at a time, and in a busy Wi-Fi the answer to it is easily lost.
+        var tries = 0
+        while (true) {
+            val r = one.withLock { withTimeoutOrNull(5_000) { resolve(i) } }
+            @Suppress("DEPRECATION") if (r != null) return at(r.port, listOfNotNull(r.host))
+            if (tries++ == 0) Journal.note("Finder", "No answer about where it is yet")
+            delay(500L * tries.coerceAtMost(6))
+        }
+    }
+
     @Suppress("DEPRECATION")
     private suspend fun resolve(i: NsdServiceInfo): NsdServiceInfo? = suspendCancellableCoroutine { c ->
         val l = object : NsdManager.ResolveListener {
@@ -93,12 +122,19 @@ class Finder(private val context: Context, /** Shows and requests are looked for
         runCatching { nsd.resolveService(i, l) }.onFailure { if (c.isActive) c.resume(null) }
     }
 
-    /** A connection over Wi-Fi, even when Android prefers mobile data because that Wi-Fi has no internet. */
-    fun socket(): Socket {
+    /**
+     * A connection to [address], by the network that it is in. Android would prefer mobile data to a Wi-Fi without internet,
+     * and a phone can be in a Wi-Fi and open a hotspot at the same time.
+     */
+    @Suppress("DEPRECATION")
+    fun socket(address: String): Socket {
         val net = context.getSystemService(ConnectivityManager::class.java)
-        @Suppress("DEPRECATION")
-        val wifi = net.allNetworks.firstOrNull { net.getNetworkCapabilities(it)?.let { c -> c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) } == true }
-        return wifi?.socketFactory?.createSocket() ?: Socket()
+        val to = runCatching { InetAddress.getByName(address) }.getOrNull() ?: return Socket()
+        val all = net.allNetworks.filter { net.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == false }
+        all.firstOrNull { n -> net.getLinkProperties(n)?.linkAddresses.orEmpty().any { Code.near(it.address, it.prefixLength, to) } }?.let { return it.socketFactory.createSocket() }
+        // The hotspot of this phone is none of Android's networks. What nobody chose a network for finds it.
+        if (Code.own().any { Code.near(it.address, it.networkPrefixLength.toInt(), to) }) return Socket()
+        return all.firstOrNull { net.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }?.socketFactory?.createSocket() ?: Socket()
     }
 
     companion object {

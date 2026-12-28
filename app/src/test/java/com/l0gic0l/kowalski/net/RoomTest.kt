@@ -17,6 +17,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -155,5 +156,35 @@ class RoomTest {
         }
         assertNull(Code.read("ABC"))
         assertNull(Code.read("ABCDEF0"))
+    }
+
+    @Test fun networksAreToldApart() {
+        fun ip(a: String) = java.net.InetAddress.getByName(a)
+        assertTrue(Code.near(ip("192.168.43.1"), 24, ip("192.168.43.77")))
+        assertFalse(Code.near(ip("192.168.1.5"), 24, ip("192.168.43.77")))
+        assertTrue(Code.near(ip("10.0.7.1"), 20, ip("10.0.15.9")))
+        assertFalse(Code.near(ip("10.0.7.1"), 20, ip("10.0.16.9")))
+        assertFalse(Code.near(ip("10.0.7.1"), 24, ip("fe80::1")))
+    }
+
+    @Test fun whoeverKnocksInVainHearsWhy() {
+        val port = java.net.ServerSocket(0).use { it.localPort }
+        val g = Guest("127.0.0.1", port, "G", "y", "key").also { it.open(); all += it }
+        runBlocking { withTimeout(3_000) { g.trouble.first { it != null } } }
+        assertTrue(g.trouble.value!!, "no show is open" in g.trouble.value!!)
+        runBlocking { withTimeout(10_000) { g.over.first { it } } }
+        assertTrue(g.trouble.value!!, "same Wi-Fi" in g.trouble.value!!)
+    }
+
+    /** Android copies the settings of one phone to the next one of the same person. */
+    @Test fun twoPhonesWithTheSameSettingsAreTwoPlayers() {
+        fun phone(settings: String, at: String) = com.l0gic0l.kowalski.data.Prefs(folder.newFile().apply { writeText(settings) }, java.io.File(folder.root, at))
+        val first = phone("{}", "a")
+        first.change { copy(name = "Ada") }
+        val copied = com.l0gic0l.kowalski.data.AppJson.encodeToString(com.l0gic0l.kowalski.data.UiPrefs.serializer(), first.now)
+        val second = phone(copied, "b")
+        assertEquals("Ada", second.now.name)
+        assertNotEquals(first.key, second.key)
+        assertEquals("the same after a restart", first.key, phone("{}", "a").key)
     }
 }

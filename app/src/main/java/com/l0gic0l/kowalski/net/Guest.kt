@@ -1,10 +1,12 @@
 package com.l0gic0l.kowalski.net
 
+import com.l0gic0l.kowalski.data.Journal
 import com.l0gic0l.kowalski.game.Ask
 import com.l0gic0l.kowalski.game.Show
 import com.l0gic0l.kowalski.data.idOf
 import java.io.File
 import java.io.IOException
+import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.LinkedBlockingDeque
@@ -59,9 +61,11 @@ class Guest(private val address: String, private val port: Int, private val name
                     if (state.value != before || token != null) tries = 0
                 } catch (e: IOException) {
                     // Tried again below.
+                    Journal.note("Guest", "Try ${tries + 1}: $e")
+                    if (token == null) wrong.value = if (e is ConnectException && "refused" in "$e ${e.cause}".lowercase()) "The host's phone is there, but no show is open on it. Trying again\u2026" else "The host does not answer yet. Trying again\u2026"
                 }
                 if (ended.value) break
-                if (++tries > TRIES) { end(if (token == null) "The host does not answer. Are both phones in the same Wi-Fi?" else "The connection to the host is lost."); break }
+                if (++tries > if (token == null) KNOCKS else TRIES) { end(if (token == null) "The host does not answer. Put both phones on the same Wi-Fi, not one for guests, and turn off any VPN. If it still fails, open a hotspot on one phone and join it with the other." else "The connection to the host is lost."); break }
                 if (token != null) wrong.value = "Connecting again\u2026"
                 delay(700L * tries.coerceAtMost(4))
             }
@@ -152,5 +156,9 @@ class Guest(private val address: String, private val port: Int, private val name
         Thread { runCatching { w?.send(Msg.Bye) }; w?.close(); scope.cancel() }.apply { isDaemon = true; start() }
     }
 
-    private companion object { const val TRIES = 8 }
+    private companion object {
+        const val TRIES = 8
+        /** Whoever has never been let in learns sooner that it does not work. */
+        const val KNOCKS = 4
+    }
 }

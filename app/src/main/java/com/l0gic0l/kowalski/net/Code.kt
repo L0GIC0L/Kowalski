@@ -1,6 +1,8 @@
 package com.l0gic0l.kowalski.net
 
 import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InterfaceAddress
 import java.net.NetworkInterface
 
 /** The address of a host as seven letters to read out, for networks where phones cannot find each other by themselves. */
@@ -25,10 +27,22 @@ object Code {
         return (3 downTo 0).joinToString(".") { (ip shr (it * 8) and 255).toString() } to PORTS.first + (n % 8).toInt()
     }
 
-    /** This phone's own address in the local network. A hotspot of its own counts too. */
-    fun here(): String? = runCatching {
-        NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback && !it.isPointToPoint }
+    /** This phone's own address in the local network, or null without one. A hotspot of its own counts too. */
+    fun here(): String? = own().map { it.address }.firstOrNull { it is Inet4Address && it.isSiteLocalAddress }?.hostAddress
+
+    /** Its addresses in local networks. That of mobile data can look like one of them, but nobody reaches the phone there. */
+    fun own(): List<InterfaceAddress> = runCatching {
+        NetworkInterface.getNetworkInterfaces().toList().filter { n -> n.isUp && !n.isLoopback && !n.isPointToPoint && MOBILE.none { n.name.startsWith(it) } }
             .sortedBy { n -> listOf("wlan", "swlan", "ap", "eth").indexOfFirst { n.name.startsWith(it) }.let { if (it < 0) 9 else it } }
-            .flatMap { it.inetAddresses.toList() }.firstOrNull { it is Inet4Address && it.isSiteLocalAddress }?.hostAddress
-    }.getOrNull()
+            .flatMap { it.interfaceAddresses.filterNotNull() }
+    }.getOrDefault(emptyList())
+
+    /** Whether [a] and [b] are the same in their first [bits]. */
+    fun near(a: InetAddress, bits: Int, b: InetAddress): Boolean {
+        val x = a.address
+        val y = b.address
+        return x.size == y.size && bits > 0 && (0 until bits.coerceAtMost(x.size * 8)).all { i -> (x[i / 8].toInt() xor y[i / 8].toInt()) shr (7 - i % 8) and 1 == 0 }
+    }
+
+    private val MOBILE = listOf("rmnet", "ccmni", "v4-", "pdp", "clat", "tun", "wg", "dummy")
 }

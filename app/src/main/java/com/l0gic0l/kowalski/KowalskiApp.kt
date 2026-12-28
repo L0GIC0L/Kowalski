@@ -29,7 +29,7 @@ import okhttp3.OkHttpClient
 class KowalskiApp : Application(), SingletonImageLoader.Factory {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val client by lazy { OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build() }
-    val prefs by lazy { Prefs(File(filesDir, "settings.json")) }
+    val prefs by lazy { Prefs(File(filesDir, "settings.json"), File(noBackupFilesDir, "key")) }
     val shelf by lazy { Shelf(File(filesDir, "clips"), File(filesDir, "dubs"), File(cacheDir, "guests").apply { mkdirs() }) }
     val youtube by lazy { YouTube(this) { client } }
     val kit by lazy { Kit(this, { client }, scope) }

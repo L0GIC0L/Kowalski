@@ -123,7 +123,7 @@ class ScreensTest {
      */
     private fun warm() { val f = File(app.cacheDir, "warm.jpg"); picture(f, 0, 0); ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) }
 
-    @Before fun start() { warm(); app.prefs.change { UiPrefs(dynamicColor = false, reduceMotion = true, name = "Ada", key = "k") }; model.shelf.clips.value.forEach(model.shelf::delete); model.shelf.dubs.value.forEach(model.shelf::delete) }
+    @Before fun start() { warm(); app.prefs.change { UiPrefs(dynamicColor = false, reduceMotion = true, name = "Ada") }; model.shelf.clips.value.forEach(model.shelf::delete); model.shelf.dubs.value.forEach(model.shelf::delete) }
     @After fun end() { session?.close(); model.leave() }
 
     private fun show(fold: Fold = Fold(), opening: Opening? = null) = mutableStateOf(opening).let { o -> rule.setContent { Shell(model, o, fold) } }

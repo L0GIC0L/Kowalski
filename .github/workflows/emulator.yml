@@ -34,7 +34,10 @@ jobs:
           cache-read-only: false
 
       - name: Build
-        run: ./gradlew assembleDebug assembleDebugAndroidTest assembleRelease -PdebugSigned
+        run: |
+          ./gradlew assembleRelease -PdebugSigned -PidSuffix=.guest
+          cp app/build/outputs/apk/release/app-x86_64-release.apk guest.apk
+          ./gradlew assembleDebug assembleDebugAndroidTest assembleRelease -PdebugSigned
 
       - name: Make room
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup "$ANDROID_HOME/ndk" /opt/hostedtoolcache/CodeQL
