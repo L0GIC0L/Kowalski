@@ -18,6 +18,11 @@ class Shelf(private val clipsAt: File, private val dubsAt: File, /** Holds the p
     val clips: StateFlow<List<Clip>> = clipList.asStateFlow()
     private val dubList = MutableStateFlow(read(dubsAt, "dub.json", Dub.serializer()).filter { video(it).exists() }.sortedByDescending { it.made })
     val dubs: StateFlow<List<Dub>> = dubList.asStateFlow()
+    /** Clips out of a backup whose pictures have to be fetched again. */
+    private val awayList = MutableStateFlow(read(clipsAt, "clip.json", Clip.serializer()).filter { !video(it).exists() && it.link != null }.sortedByDescending { it.made })
+    val away: StateFlow<List<Clip>> = awayList.asStateFlow()
+    /** Hears of every new dub. */
+    var onDub: (Dub) -> Unit = {}
 
     private fun <T> read(folder: File, name: String, kind: KSerializer<T>): List<T> =
         folder.listFiles().orEmpty().mapNotNull { f -> runCatching { AppJson.decodeFromString(kind, File(f, name).readText()) }.getOrNull() }
@@ -39,10 +44,21 @@ class Shelf(private val clipsAt: File, private val dubsAt: File, /** Holds the p
         val tidy = clip.tidy()
         File(folder(tidy), "clip.json").replaceText(AppJson.encodeToString(Clip.serializer(), tidy))
         clipList.update { all -> (all.filter { it.id != tidy.id } + tidy).sortedByDescending { it.made } }
+        awayList.update { all -> all.filter { it.id != tidy.id } }
+    }
+
+    /** Takes in clips without their pictures, but for those that are here already. Says how many were new. */
+    fun recall(some: List<Clip>): Int {
+        val had = (clips.value + away.value).map { it.id }.toSet()
+        val new = some.filter { it.id !in had && it.link != null }.map { it.tidy() }
+        for (c in new) File(folder(c), "clip.json").replaceText(AppJson.encodeToString(Clip.serializer(), c))
+        awayList.update { all -> (all + new).sortedByDescending { it.made } }
+        return new.size
     }
 
     fun delete(clip: Clip) {
         clipList.update { all -> all.filter { it.id != clip.id } }
+        awayList.update { all -> all.filter { it.id != clip.id } }
         folder(clip).deleteRecursively()
     }
 
@@ -58,6 +74,7 @@ class Shelf(private val clipsAt: File, private val dubsAt: File, /** Holds the p
         if (poster?.exists() == true) poster.copyTo(poster(dub), overwrite = true)
         File(folder(dub), "dub.json").replaceText(AppJson.encodeToString(Dub.serializer(), dub))
         dubList.update { all -> (all.filter { it.id != dub.id } + dub).sortedByDescending { it.made } }
+        onDub(dub)
     }
 
     fun delete(dub: Dub) {

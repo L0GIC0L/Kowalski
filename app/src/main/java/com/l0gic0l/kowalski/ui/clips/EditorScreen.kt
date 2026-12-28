@@ -44,7 +44,7 @@ import kotlinx.coroutines.delay
 
 /** The script of a clip, by hand: who says what, and when. Every change is kept at once. */
 @Composable
-fun EditorScreen(model: AppModel, id: String, onBack: () -> Unit, onPlay: (Clip) -> Unit) {
+fun EditorScreen(model: AppModel, id: String, onBack: () -> Unit, onAsk: (Clip) -> Unit, onPlay: (Clip) -> Unit) {
     val clips by model.shelf.clips.collectAsStateWithLifecycle()
     val clip = clips.firstOrNull { it.id == id }
     if (clip == null) { LaunchedEffect(Unit) { onBack() }; return }
@@ -81,16 +81,18 @@ fun EditorScreen(model: AppModel, id: String, onBack: () -> Unit, onPlay: (Clip)
                 DropdownMenuItem({ Text("Delete") }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
             }
         }
+    }, bottomBar = {
+        if (!keyboardUp) PlayBar(
+            clip.length, clip.lines, { if (it.dubbed) it.role else null }, place, playing != null, { playing = if (playing != null) null else (if (projector.ended) 0 else place.longValue) to Long.MAX_VALUE },
+            enabled = working == null, strong = { open == null || it.id == open }, working = working?.step?.label, part = working?.part,
+        ) { at -> val on = playing; projector.seek(at); if (on != null) playing = at to Long.MAX_VALUE }
     }) { m ->
         if (working != null) { Column(m) { MakingSteps(working) }; return@PageScaffold }
         Halves(m, picture = {
             Picture(projector, Modifier.fillMaxWidth())
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledIconButton({ playing = if (playing != null) null else (if (projector.ended) 0 else place.longValue) to Long.MAX_VALUE }, shapes = IconButtonDefaults.shapes()) { Icon(if (playing != null) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing != null) "Pause" else "Play") }
-                Timeline(clip.length, clip.lines, { if (it.dubbed) it.role else null }, place, Modifier.weight(1f), strong = { open == null || it.id == open }) { playing = null; projector.seek(it) }
-            }
         }, controls = {
             Button({ onPlay(clip) }, enabled = clip.parts.isNotEmpty(), shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Rounded.TheaterComedy, null); Spacer(Modifier.width(8.dp)); Text("Dub this clip") }
+            FilledTonalButton({ onAsk(clip) }, enabled = clip.parts.isNotEmpty(), shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Ask others for their voices") }
             Voices(clip, ::save)
             Panel {
                 Text("The original voices", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

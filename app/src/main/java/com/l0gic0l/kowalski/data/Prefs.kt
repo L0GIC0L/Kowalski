@@ -42,6 +42,13 @@ data class UiPrefs(
     val everyPhone: Boolean = false,
     val captions: Boolean = true,
     val sharp: Boolean = false,
+
+    /** Finished dubs go to the gallery, or to [folder], by themselves. */
+    val export: Boolean = true,
+    /** A folder that the person chose for dubs and backups, as the address Android gave it. */
+    val folder: String? = null,
+    /** Android was asked once whether the app may show notices. */
+    val askedNotices: Boolean = false,
 ) {
     val accentHue: Float get() = if (accent == AccentColor.CUSTOM) customHue else accent.hueShift
 }

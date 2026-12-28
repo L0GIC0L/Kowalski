@@ -47,6 +47,7 @@ import com.l0gic0l.kowalski.game.*
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.l0gic0l.kowalski.play.Doing
 import com.l0gic0l.kowalski.play.Session
+import com.l0gic0l.kowalski.post.Desk
 import kotlinx.coroutines.delay
 
 /** A show from the lobby to the points. Covers the whole app while it lasts. */
@@ -81,7 +82,7 @@ fun ShowScreen(model: AppModel, session: Session, onNewClip: () -> Unit) {
                     AnimatedContent(s.phase, Modifier.weight(1f), transitionSpec = { (fadeIn(tween(260, 80)) + scaleIn(tween(320, 80), 0.94f)) togetherWith fadeOut(tween(120)) }, label = "phase") { phase ->
                         Box(Modifier.fillMaxSize()) {
                             when (phase) {
-                                Phase.LOBBY -> LobbyPage(model, session, s, onNewClip)
+                                Phase.LOBBY -> if (seat is Desk) Arriving(s) else LobbyPage(model, session, s, onNewClip)
                                 Phase.WRITE -> WritePage(session, s)
                                 Phase.RECORD -> BoothPage(session, s)
                                 Phase.MIX -> MixPage(session, s)
@@ -94,6 +95,15 @@ fun ShowScreen(model: AppModel, session: Session, onNewClip: () -> Unit) {
         }
     }
     if (leaving) AlertDialog({ leaving = false }, title = { Text(if (seat.hosting) "Close the show?" else "Leave the show?") }, text = { Text(if (seat.hosting) "It ends for everybody." else "What you have recorded in this round is lost.") }, confirmButton = { TextButton({ leaving = false; model.leave() }) { Text(if (seat.hosting) "Close it" else "Leave") } }, dismissButton = { TextButton({ leaving = false }) { Text("Stay") } })
+}
+
+/** While the clip of a request is on its way. */
+@Composable
+private fun Arriving(s: Show) = Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+    val p = s.players.first()
+    if (p.part > 0) CircularWavyProgressIndicator({ p.part }, Modifier.size(96.dp)) else ContainedLoadingIndicator(Modifier.size(96.dp))
+    Text(if (p.part > 0) "Fetching the clip: ${(p.part * 100).toInt()}%" else "Asking for the clip", style = MaterialTheme.typography.titleMedium)
+    p.trouble?.let { TroubleCard(it) }
 }
 
 private fun titleOf(s: Show) = when (s.phase) {
@@ -121,6 +131,8 @@ private fun Deadline(s: Show, now: () -> Long) {
 /** Who is done and who is not, and the host's button that goes on without the rest. */
 @Composable
 fun Waiting(session: Session, s: Show, action: String) {
+    // Alone there is nobody to wait for.
+    if (s.working.size < 2 && s.waiting.all { it.id == session.seat.me }) return
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) { Text("${s.working.count { it.done }} of ${s.working.size} done", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); if (s.player(session.seat.me)?.done == true && s.waiting.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp)) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

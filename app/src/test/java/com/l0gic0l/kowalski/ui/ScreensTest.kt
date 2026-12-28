@@ -36,6 +36,11 @@ import com.l0gic0l.kowalski.game.Rules
 import com.l0gic0l.kowalski.game.ScriptMode
 import com.l0gic0l.kowalski.game.Show
 import com.l0gic0l.kowalski.net.Seat
+import com.l0gic0l.kowalski.data.Pack
+import com.l0gic0l.kowalski.post.Answer
+import com.l0gic0l.kowalski.post.Posts
+import com.l0gic0l.kowalski.sound.Pcm
+import com.l0gic0l.kowalski.sound.Wav
 import com.l0gic0l.kowalski.play.Session
 import com.l0gic0l.kowalski.ui.adaptive.Fold
 import com.l0gic0l.kowalski.ui.adaptive.LocalRoom
@@ -203,6 +208,69 @@ class ScreensTest {
         rule.onNodeWithText("Rewrite").performScrollTo().performClick()
         shot("lobby-rules")
         assertEquals(ScriptMode.REWRITE, (seat.asked.last { it is Ask.Set } as Ask.Set).rules.script)
+    }
+
+    @Test fun `a request goes out, comes in on another phone, and its answer comes back`() {
+        fill(); show()
+        model.shelf.bed(clip).writeText("bed")
+        tab("Clips"); rule.onNodeWithText(clip.title).performClick()
+        rule.onNodeWithText("Ask others for their voices").performScrollTo().performClick()
+        rule.waitUntil(5_000) { model.posts.all.value.isNotEmpty() }
+        shot("request-mine")
+        val mine = model.posts.all.value.single()
+        assertEquals(listOf(0, 1, 2), mine.open)
+        rule.onNodeWithText("Send in a messaging app").performScrollTo().assertIsEnabled()
+
+        // The other phone has a shelf and requests of its own.
+        fun box(name: String) = File(app.cacheDir, name).apply { deleteRecursively(); mkdirs() }
+        val theirs = Posts(box("theirs"), model.shelf, app.maker, app.studio, box("s"))
+        val sent = File(app.cacheDir, "sent").apply { outputStream().use { model.posts.write(mine, it) } }
+        val got = box("got").let { b -> assertEquals(Pack.REQUEST, sent.inputStream().use { Pack.read(it, b) }); theirs.openRequest(b) }
+        assertEquals(mine.clip, got.clip); assertTrue(!got.mine); assertEquals("bed", theirs.bed(got).readText())
+        val wav = File(app.cacheDir, "w.wav").also { Wav.write(it, Pcm(1, ShortArray(1000) { 5 })) }
+        val done = theirs.answer(got.id, Answer(got.id, "m", "Milo", "\uD83E\uDD8A", setOf(1, 9)), wav)
+        val back = File(app.cacheDir, "back").apply { outputStream().use { theirs.write(done, done.answers.single(), it) } }
+        val now = box("back2").let { b -> assertEquals(Pack.ANSWER, back.inputStream().use { Pack.read(it, b) }); model.posts.openAnswer(b) }
+        assertEquals(listOf(0, 2), now.open)
+        assertEquals(1000, Wav.read(model.posts.take(now, now.answers.single())).data.size)
+        shot("request-answered")
+        rule.onNodeWithText("1 line, recorded by Milo", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("2 lines, recorded by Milo").assertExists()
+        // Someone else for the same voice takes the place of the first.
+        assertEquals(listOf("Juno"), model.posts.answer(mine.id, Answer(mine.id, "j", "Juno", "x", setOf(0, 1)), wav).answers.map { it.name })
+        model.posts.delete(mine)
+        rule.waitForIdle()
+        rule.onNodeWithText("Dub requests").assertDoesNotExist()
+        theirs.delete(got)
+    }
+
+    @Test fun `a request is recorded without a room`() {
+        fill(); show()
+        rule.onNodeWithText("Dub requests").performScrollTo()
+        shot("stage-requests")
+        val r = kotlinx.coroutines.runBlocking { model.posts.ask(clip, "Ada", "x") }
+        rule.runOnUiThread { model.record(r, setOf(0)) }
+        rule.waitUntil(10_000) { model.session.value?.seat?.show?.value?.phase == Phase.LOBBY || model.session.value?.seat?.show?.value?.phase == Phase.RECORD }
+        rule.waitUntil(10_000) { model.session.value?.seat?.show?.value?.phase == Phase.RECORD }
+        shot("request-booth")
+        rule.onNodeWithText("Tap the microphone to record").assertExists()
+        rule.onNodeWithContentDescription("Play").assertExists()
+        assertEquals(setOf(0, 3), model.session.value!!.seat.show.value!!.cast.keys)
+        model.posts.delete(r)
+    }
+
+    @Test fun `a backup brings the scripts back`() {
+        fill(); show()
+        val file = File(app.cacheDir, "b.zip").apply { outputStream().use { app.keeper.write(it) } }
+        model.shelf.clips.value.forEach(model.shelf::delete)
+        val box = File(app.cacheDir, "unzipped").apply { deleteRecursively() }
+        assertEquals(Pack.BACKUP, file.inputStream().use { Pack.read(it, box) })
+        assertEquals(3, app.keeper.read(box))
+        assertEquals(0, app.keeper.read(box))
+        assertEquals(clip.lines, model.shelf.away.value.first { it.id == "penguins" }.lines)
+        tab("Clips"); shot("clips-away")
+        rule.onNodeWithText("From your backup").assertExists()
+        model.shelf.away.value.forEach(model.shelf::delete)
     }
 
     @Test fun writing() {

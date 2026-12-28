@@ -185,14 +185,17 @@ class Session(
     fun stop() { job?.cancel(); if (made) projector.pause() }
 
     /** Plays the clip with the voices it came with, all of it or one [line]. */
-    fun watch(line: Line? = null) {
+    fun watch(line: Line? = null, from: Long = 0) {
         val video = pictures.value ?: return
         run(Doing.PLAYING, line?.id) {
             projector.load(video)
             projector.volume = 1f
-            until(line?.from ?: 0, line?.to ?: Long.MAX_VALUE)
+            until(line?.from ?: from, line?.to ?: Long.MAX_VALUE)
         }
     }
+
+    /** Moves the clip to [at], whether it plays or not. */
+    fun seek(at: Long) { if (state.value.idle && pictures.value != null) projector.seek(at) }
 
     private suspend fun until(from: Long, to: Long) {
         try {
@@ -295,7 +298,7 @@ class Session(
     }
 
     /** Plays the player's own part as it will sound, all of it or one [line]. */
-    fun listen(line: Line? = null) {
+    fun listen(line: Line? = null, from: Long = 0) {
         val show = seat.show.value ?: return
         val clip = show.clip ?: return
         val video = pictures.value ?: return
@@ -306,7 +309,7 @@ class Session(
             projector.load(video, wav, again = true)
             projector.volume = 1f
             state.update { it.copy(doing = Doing.PLAYING) }
-            until((line?.from ?: 0).minus(300).coerceAtLeast(0), line?.let { it.to + Mixer.AFTER } ?: Long.MAX_VALUE)
+            until((line?.from?.minus(300) ?: from).coerceAtLeast(0), line?.let { it.to + Mixer.AFTER } ?: Long.MAX_VALUE)
         }
     }
 

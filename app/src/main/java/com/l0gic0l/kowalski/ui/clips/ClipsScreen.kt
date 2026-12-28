@@ -47,13 +47,24 @@ import androidx.compose.foundation.lazy.grid.items
 @Composable
 fun ClipsScreen(model: AppModel, onAdd: () -> Unit, onClip: (Clip) -> Unit) {
     val clips by model.shelf.clips.collectAsStateWithLifecycle()
+    val away by model.shelf.away.collectAsStateWithLifecycle()
+    val busy by model.busy.collectAsStateWithLifecycle()
     PageScaffold("Clips", null, subtitle = if (clips.isEmpty()) null else "Tap one to edit its script", floating = {
         ExtendedFloatingActionButton(onClick = onAdd, icon = { Icon(Icons.Rounded.Add, null) }, text = { Text("New clip") })
     }) { m ->
         LazyVerticalGrid(GridCells.Adaptive(168.dp), m.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) { KitCard(model) }
-            if (clips.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Empty(Icons.Rounded.ContentCut, "No clips yet", "Cut up to two minutes out of a YouTube video. The script is written for you.", "Make the first one", onAdd) }
+            if (clips.isEmpty() && away.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Empty(Icons.Rounded.ContentCut, "No clips yet", "Cut up to two minutes out of a YouTube video. The script is written for you.", "Make the first one", onAdd) }
             items(clips, key = { it.id }) { c -> ClipCard(model, c, Modifier.animateItem()) { onClip(c) } }
+            if (away.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Column { SectionTitle("From your backup"); Text("The scripts are here. Tap a clip to fetch its video again.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+            items(away, key = { "away-${it.id}" }) { c ->
+                val making = busy?.takeIf { it.first == c.id }?.second
+                Column(Modifier.animateItem(), Arrangement.spacedBy(6.dp)) {
+                    ClipCard(model, c, Modifier.alpha(if (making != null) 1f else 0.7f)) { model.bring(c) }
+                    if (making != null) { Text(making.step.label + (making.part?.let { ": ${(it * 100).toInt()}%" } ?: ""), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium); LinearWavyProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) }
+                    else TextButton({ model.shelf.delete(c) }) { Text("Forget it") }
+                }
+            }
         }
     }
 }

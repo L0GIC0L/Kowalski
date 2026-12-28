@@ -1,5 +1,11 @@
 package com.l0gic0l.kowalski.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.l0gic0l.kowalski.Backstage
+import com.l0gic0l.kowalski.data.Clip
+import com.l0gic0l.kowalski.post.Request
+import com.l0gic0l.kowalski.ui.post.RequestScreen
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -75,8 +81,8 @@ internal enum class Tab(val label: String, val icon: ImageVector, val chosen: Im
     SETTINGS("Settings", Icons.Outlined.Settings, Icons.Rounded.Settings, "settings"),
 }
 
-/** What the app was opened for: a shared [text] with a link in it, or the [code] of a show. */
-data class Opening(val text: String? = null, val code: String? = null)
+/** What the app was opened for: a shared [text] with a link in it, the [code] of a show, or a [file] of the app. */
+data class Opening(val text: String? = null, val code: String? = null, val file: android.net.Uri? = null)
 
 /** The whole app. [opening] is what it was opened for, until that has been done. */
 @Composable
@@ -105,10 +111,15 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
     var cutting by rememberSaveable { mutableStateOf(false) }
     fun add() = nav.navigate("add") { launchSingleTop = true }
 
+    fun edit(clip: Clip) = nav.navigate("clip/${clip.id}") { launchSingleTop = true; popUpTo("add") { inclusive = true } }
+    fun request(r: Request) = nav.navigate("request/${r.id}") { launchSingleTop = true }
+    Notices(model)
+
     LaunchedEffect(opening.value) {
         val o = opening.value ?: return@LaunchedEffect
         opening.value = null
         o.code?.let { if (model.inTheMiddle) model.tell("Leave this show first") else if (!model.join(it)) model.tell("No show has that code") }
+        o.file?.let { if (model.session.value != null) model.tell("Leave this show first") else model.openPack(it, ::add, ::edit, ::request) }
         o.text?.let { t -> val link = YouTube.linkIn(t); if (link == null) model.tell("There is no YouTube link in that") else if (model.session.value != null && !aside) model.tell("Leave this show first") else { model.openLink(link); add() } }
     }
     LaunchedEffect(Unit) { model.told.collect { messages.showSnackbar(it) } }
@@ -135,12 +146,13 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
                     Box(Modifier.weight(1f).notesTouch(motion).then(if (wide) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)))) {
                         CompositionLocalProvider(LocalReachesBottom provides wide) {
                             Pages(nav, "stage", motion, { 1 - drift }) { gesture ->
-                                screen("stage", gesture, motion) { StageScreen(model, onClips = { go(Tab.CLIPS) }) { nav.navigate("dub/${it.id}") } }
+                                screen("stage", gesture, motion) { StageScreen(model, onClips = { go(Tab.CLIPS) }, onRequest = ::request, onAdd = ::add, onClip = ::edit) { nav.navigate("dub/${it.id}") } }
                                 screen("clips", gesture, motion) { ClipsScreen(model, ::add) { nav.navigate("clip/${it.id}") { launchSingleTop = true } } }
                                 screen("dubs", gesture, motion) { DubsScreen(model, { go(Tab.STAGE) }) { nav.navigate("dub/${it.id}") { launchSingleTop = true } } }
                                 screen("settings", gesture, motion) { SettingsScreen(model) }
-                                screen("add", gesture, motion) { e -> AddScreen(model, { if (e.resumed) nav.popBackStack() }) { clip -> if (aside) { model.choose(clip); nav.popBackStack() } else nav.navigate("clip/${clip.id}") { popUpTo("add") { inclusive = true } } } }
-                                screen("clip/{id}", gesture, motion) { e -> EditorScreen(model, e.arguments?.getString("id").orEmpty(), { if (e.resumed) nav.popBackStack() }) { clip -> model.host(alone = false, clip) } }
+                                screen("add", gesture, motion) { e -> AddScreen(model, { if (e.resumed) nav.popBackStack() }, ::request) { clip -> if (aside) { model.choose(clip); nav.popBackStack() } else nav.navigate("clip/${clip.id}") { popUpTo("add") { inclusive = true } } } }
+                                screen("clip/{id}", gesture, motion) { e -> EditorScreen(model, e.arguments?.getString("id").orEmpty(), { if (e.resumed) nav.popBackStack() }, { clip -> model.askOthers(clip, ::request) }) { clip -> model.host(alone = false, clip) } }
+                                screen("request/{id}", gesture, motion) { e -> RequestScreen(model, e.arguments?.getString("id").orEmpty(), { if (e.resumed) nav.popBackStack() }, ::edit, ::request) { id -> nav.navigate("dub/$id") { launchSingleTop = true } } }
                                 screen("dub/{id}", gesture, motion) { e -> DubScreen(model, e.arguments?.getString("id").orEmpty()) { if (e.resumed) nav.popBackStack() } }
                             }
                         }
@@ -155,6 +167,15 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
 }
 
 private val NavBackStackEntry.resumed get() = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+
+/** Asks once whether the app may show notices, as soon as there is something to show. */
+@Composable
+private fun Notices(model: AppModel) {
+    val works by model.app.backstage.works.collectAsStateWithLifecycle()
+    val context = LocalView.current.context
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(works.isNotEmpty()) { if (works.isNotEmpty() && !model.prefs.value.askedNotices && !Backstage.mayCall(context)) { model.app.prefs.change { copy(askedNotices = true) }; ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) } }
+}
 
 /** Opens a tab as it was left, or, touched [again], at its first page. */
 private fun NavController.toTab(route: String, again: Boolean) {

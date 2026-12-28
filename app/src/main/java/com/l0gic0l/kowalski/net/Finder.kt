@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -25,7 +27,7 @@ import kotlin.coroutines.resume
 data class Found(val name: String, val address: String, val port: Int)
 
 /** Makes a show known in the local network and finds those of others, with Android's own service discovery. */
-class Finder(private val context: Context) {
+class Finder(private val context: Context, /** Shows and requests are looked for apart from each other. */ private val type: String = SHOWS) {
     private val nsd = context.getSystemService(NsdManager::class.java)
     private val seen = MutableStateFlow<List<Found>>(emptyList())
     val found: StateFlow<List<Found>> = seen.asStateFlow()
@@ -37,7 +39,7 @@ class Finder(private val context: Context) {
 
     fun tell(name: String, port: Int) {
         hush()
-        val info = NsdServiceInfo().apply { serviceName = name.take(60); serviceType = TYPE; this.port = port }
+        val info = NsdServiceInfo().apply { serviceName = name.take(60); serviceType = type; this.port = port }
         val l = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(i: NsdServiceInfo) = Unit
             override fun onRegistrationFailed(i: NsdServiceInfo, error: Int) = Journal.note("Finder", "Could not be made known: $error")
@@ -51,7 +53,11 @@ class Finder(private val context: Context) {
 
     fun hush() { told?.let { runCatching { nsd.unregisterService(it) } }; told = null; if (looking == null) runCatching { ears.release() } }
 
+    /** How many pages want to see what is there. */
+    private var lookers = 0
+
     fun look(scope: CoroutineScope) {
+        lookers++
         if (looking != null) return
         seen.value = emptyList()
         runCatching { ears.acquire() }
@@ -59,7 +65,7 @@ class Finder(private val context: Context) {
         val names = Channel<NsdServiceInfo>(Channel.UNLIMITED)
         val job = scope.launch(Dispatchers.Default) {
             for (i in names) {
-                val r = withTimeoutOrNull(5_000) { resolve(i) } ?: continue
+                val r = one.withLock { withTimeoutOrNull(5_000) { resolve(i) } } ?: continue
                 @Suppress("DEPRECATION") val address = (r.host as? Inet4Address)?.hostAddress ?: continue
                 seen.update { all -> all.filter { it.name != i.serviceName } + Found(i.serviceName, address, r.port) }
             }
@@ -73,10 +79,10 @@ class Finder(private val context: Context) {
             override fun onStopDiscoveryFailed(type: String, error: Int) { job.cancel() }
         }
         looking = l
-        runCatching { nsd.discoverServices(TYPE, NsdManager.PROTOCOL_DNS_SD, l) }.onFailure { looking = null; job.cancel() }
+        runCatching { nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, l) }.onFailure { looking = null; job.cancel() }
     }
 
-    fun rest() { looking?.let { runCatching { nsd.stopServiceDiscovery(it) } }; looking = null; if (told == null) runCatching { ears.release() } }
+    fun rest() { if (--lookers > 0) return; lookers = 0; looking?.let { runCatching { nsd.stopServiceDiscovery(it) } }; looking = null; if (told == null) runCatching { ears.release() } }
 
     @Suppress("DEPRECATION")
     private suspend fun resolve(i: NsdServiceInfo): NsdServiceInfo? = suspendCancellableCoroutine { c ->
@@ -95,5 +101,9 @@ class Finder(private val context: Context) {
         return wifi?.socketFactory?.createSocket() ?: Socket()
     }
 
-    private companion object { const val TYPE = "_kowalski._tcp." }
+    companion object {
+        const val SHOWS = "_kowalski._tcp."
+        const val REQUESTS = "_kowalskipost._tcp."
+        private val one = Mutex()
+    }
 }

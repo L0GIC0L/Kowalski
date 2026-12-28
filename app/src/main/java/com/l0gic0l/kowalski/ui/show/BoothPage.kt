@@ -73,13 +73,17 @@ fun BoothPage(session: Session, s: Show) {
     fun record(line: Line?) { wanted = line; if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { refused = false; session.record(line) } else ask.launch(Manifest.permission.RECORD_AUDIO) }
     val live = b.doing == Doing.COUNTING || b.doing == Doing.RECORDING
 
-    Halves(picture = {
+    // From where the clip is now, or from its beginning once it is over.
+    fun from() = if (place.longValue >= clip.length - 300) 0 else place.longValue
+    fun play() { if (b.doing == Doing.PLAYING) session.stop() else if (b.recorded.isNotEmpty() || b.drops.isNotEmpty()) session.listen(from = from()) else session.watch(from = from()) }
+
+    Column(Modifier.fillMaxSize()) {
+    Halves(Modifier.weight(1f), picture = {
         Picture(session.projector, Modifier.fillMaxWidth()) {
             if (b.doing == Doing.COUNTING) Count(b.count)
             if (b.doing == Doing.RECORDING) LiveMark(session, Modifier.align(Alignment.TopStart))
         }
         ReadAlong(clip.parts, { s.textOf(it) }, { l -> s.player(s.cast[l.id])?.name }, { l -> s.player(s.cast[l.id])?.seat ?: 0 }, { s.cast[it.id] == seat.me }, place, hidden = s.rules.script == ScriptMode.IMPROVISE)
-        Timeline(clip.length, clip.parts, { l -> s.player(s.cast[l.id])?.seat }, place, strong = { s.cast[it.id] == seat.me }, wave = wave, drops = b.drops)
     }, controls = {
         b.trouble?.let { TroubleCard(it) }
         if (refused) TroubleCard("Without the microphone there is no voice.", "Allow") { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }
@@ -96,11 +100,16 @@ fun BoothPage(session: Session, s: Show) {
         Stack(mine) { l, shape -> OwnLine(s, l, shape, b, live, picked == l.id, { picked = if (picked == l.id) null else l.id }, { record(l) }, { session.listen(l) }, { if (video != null) session.watch(l) }) { e -> session.effect(e, l.id) } }
         if (s.rules.effects == EffectMode.OWN) { SectionTitle("Effect for all of your lines"); Effects(mine.map { b.effects[it.id] ?: Effect.NONE }.distinct().singleOrNull(), !live) { session.effect(it, null) } }
         SectionTitle("Noises")
-        Text("They land where the clip is just now. Tap them while you listen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("They land where the bar below stands. Move it, or tap them while you listen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Pads(session, b)
         Shift(session, b, live)
         Waiting(session, s, "Go on without the rest")
     })
+    PlayBar(
+        clip.length, clip.parts, { l -> s.player(s.cast[l.id])?.seat }, place, b.doing == Doing.PLAYING, ::play, enabled = video != null && b.idle && !live, strong = { s.cast[it.id] == seat.me }, wave = wave, drops = b.drops,
+        working = when (b.doing) { Doing.WORKING -> "Mixing your dub"; Doing.SENDING -> "Handing in"; else -> if (video == null) "Fetching the clip" else null }, part = s.player(seat.me)?.part?.takeIf { video == null }, onSeek = session::seek,
+    )
+    }
 }
 
 @Composable

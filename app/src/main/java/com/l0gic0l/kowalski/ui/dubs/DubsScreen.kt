@@ -62,6 +62,7 @@ fun DubScreen(model: AppModel, id: String, onBack: () -> Unit) {
     val dubs by model.shelf.dubs.collectAsStateWithLifecycle()
     val dub = dubs.firstOrNull { it.id == id }
     if (dub == null) { LaunchedEffect(Unit) { onBack() }; return }
+    val prefs by model.prefs.collectAsStateWithLifecycle()
     val projector = rememberProjector()
     LaunchedEffect(projector) { projector.load(model.shelf.video(dub)); projector.play() }
     val place = rememberPlace(projector)
@@ -80,7 +81,7 @@ fun DubScreen(model: AppModel, id: String, onBack: () -> Unit) {
             if (dub.cast.isNotEmpty()) Panel { Text("Voices", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); for (c in dub.cast) Text(c, style = MaterialTheme.typography.titleMedium) }
             Button({ model.shareDub(dub) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Rounded.Share, null); Spacer(Modifier.width(8.dp)); Text("Share") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (Build.VERSION.SDK_INT >= 29) FilledTonalButton({ model.saveDub(dub) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Gallery") }
+                if (Build.VERSION.SDK_INT >= 29 || prefs.folder != null) FilledTonalButton({ model.saveDub(dub) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (prefs.folder != null) "Folder" else "Gallery") }
                 FilledTonalButton({ deleting = true }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Delete") }
             }
         })

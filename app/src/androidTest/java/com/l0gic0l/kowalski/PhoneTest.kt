@@ -3,7 +3,9 @@ package com.l0gic0l.kowalski
 import android.Manifest
 import android.content.pm.PackageManager
 import android.media.MediaMetadataRetriever
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.l0gic0l.kowalski.clip.Raw
@@ -17,10 +19,16 @@ import com.l0gic0l.kowalski.net.Host
 import com.l0gic0l.kowalski.play.Booth
 import com.l0gic0l.kowalski.play.Session
 import com.l0gic0l.kowalski.sound.Decoder
+import com.l0gic0l.kowalski.post.Answer
 import com.l0gic0l.kowalski.sound.Pad
+import com.l0gic0l.kowalski.sound.Pcm
+import com.l0gic0l.kowalski.sound.Wav
+import com.l0gic0l.kowalski.sound.samples
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -42,10 +50,12 @@ class PhoneTest {
     @Before fun start() {
         box.deleteRecursively(); box.mkdirs()
         // UiAutomation has a call for this only from Android 9 on. The permission is there once the command's output has ended.
-        phone.uiAutomation.executeShellCommand("pm grant ${app.packageName} ${Manifest.permission.RECORD_AUDIO}")
-            .let(ParcelFileDescriptor::AutoCloseInputStream).use { it.readBytes() }
+        shell("pm grant ${app.packageName} ${Manifest.permission.RECORD_AUDIO}")
         assertEquals(PackageManager.PERMISSION_GRANTED, app.checkSelfPermission(Manifest.permission.RECORD_AUDIO))
     }
+
+    private fun shell(command: String): String = phone.uiAutomation.executeShellCommand(command).let(ParcelFileDescriptor::AutoCloseInputStream).use { it.readBytes().decodeToString() }
+    private fun service() = shell("dumpsys activity services ${app.packageName}").substringAfter("BackstageService", "")
 
     private fun asset(name: String) = File(box, name).also { to -> phone.context.assets.open(name).use { from -> to.outputStream().use(from::copyTo) } }
 
@@ -129,6 +139,34 @@ class PhoneTest {
             }
             assertEquals(dubs + 2, app.shelf.dubs.value.size)
         } finally { guest.close(); host.close() }
+    }
+
+    /** A request is asked for, answered and put together while the screen is off, and the dub ends up in the gallery. */
+    @Test fun aRequestWithTheScreenOff() = runBlocking {
+        shell("am start -W -n ${app.packageName}/${MainActivity::class.java.name}")
+        val dub = try {
+            app.backstage.during("Working") { tell ->
+                shell("input keyevent 223")
+                val made = app.maker.make(Video("", "Request", "", null, 12.0), Raw(asset("whole.mp4")), 2_000, 8_000) { tell(it.step.label, it.part) }
+                assertTrue("in the foreground: ${service().take(3000)}", "isForeground=true" in service())
+                val clip = made.copy(lines = listOf(Line(0, 1_000, 2_500, "One", 0), Line(1, 3_000, 4_500, "Two", 1)), roles = listOf("A", "B"))
+                val r = app.posts.ask(clip, "Ada", "A")
+                val wav = File(box, "take.wav")
+                for ((who, role) in listOf("Milo" to 0, "Juno" to 1)) {
+                    val line = clip.lines[role]
+                    Wav.write(wav, Pcm(1, ShortArray(samples(clip.length)) { i -> if (i in samples(line.from)..samples(line.to)) (6_000 * sin(i * 0.05)).toInt().toShort() else 0 }))
+                    app.posts.answer(r.id, Answer(r.id, who, who, "x", setOf(role)), wav)
+                }
+                assertTrue(app.posts.request(r.id)!!.open.isEmpty())
+                app.posts.combine(r.id).also { assertEquals(it.id, app.posts.request(r.id)!!.dub) }
+            }
+        } finally { shell("input keyevent 224") }
+        check(app.shelf.video(dub), 6_000)
+        assertTrue(loud(app.shelf.video(dub), 1_600) > 0.1f); assertTrue(loud(app.shelf.video(dub), 3_600) > 0.1f)
+        withTimeout(20_000) { while ("isForeground=true" in service()) delay(300) }
+        if (Build.VERSION.SDK_INT >= 29) withTimeout(20_000) {
+            while (app.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, null, "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?", arrayOf("Request (dub)%"), null)!!.use { it.count } == 0) delay(300)
+        }
     }
 
     @Test fun roomsAreFound() = runBlocking {

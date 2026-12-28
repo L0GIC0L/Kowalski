@@ -1,5 +1,9 @@
 package com.l0gic0l.kowalski.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -54,6 +58,9 @@ fun SettingsScreen(model: AppModel) {
     fun set(f: UiPrefs.() -> UiPrefs) = model.app.prefs.change(f)
     var clearing by remember { mutableStateOf(false) }
 
+    val home by produceState<String?>(null, p.folder) { value = withContext(Dispatchers.IO) { model.app.keeper.folderName() } }
+    val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(model::chooseFolder) }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { model.openPack(it, onClip = {}, onRequest = {}) } }
     PageScaffold("Settings", null) { m ->
         PageColumns(m, {
             Rows("Recording", 0f, listOf(
@@ -70,6 +77,14 @@ fun SettingsScreen(model: AppModel) {
                 { SwitchRow("Use YouTube captions", "Off, the caption writer always listens for itself", Icons.Rounded.ClosedCaption, p.captions) { set { copy(captions = it) } } },
                 { SwitchRow("Sharper pictures", "720p instead of 480p. Takes longer to fetch.", Icons.Rounded.Hd, p.sharp) { set { copy(sharp = it) } } },
                 { ActionRow("Update yt-dlp", "If videos no longer arrive. It also looks for itself every week.", Icons.Rounded.SystemUpdateAlt) { model.updateYouTube() } },
+            ))
+            Rows("Copies", 90f, listOfNotNull(
+                { SwitchRow("Export finished dubs", if (home != null) "Each one goes to $home" else if (Build.VERSION.SDK_INT >= 29) "Each one goes to Movies/Kowalski" else "Choose a folder for them below", Icons.Rounded.SaveAlt, p.export) { set { copy(export = it) } } },
+                { ActionRow(if (home != null) "Folder: $home" else "Choose a folder", if (home != null) "Dubs and an up to date backup of your clips are there. Tap to change it." else if (p.folder != null) "The last one is gone. Choose it again." else "For dubs, and a backup of your clips after every change", Icons.Rounded.Folder) { choose.launch(null) } },
+                if (home != null) ({ ActionRow("Back up now", "Links, lines and timing. YouTube videos are fetched again when needed.", Icons.Rounded.Backup) { model.backUpNow() } }) else null,
+                { ActionRow("Send a backup", "To your cloud storage or another phone", Icons.Rounded.Share) { model.shareBackup() } },
+                { ActionRow("Bring a backup back", "Clips that are here already stay as they are", Icons.Rounded.Restore) { restore.launch("*/*") } },
+                if (p.folder != null) ({ ActionRow("Forget the folder", "What is in it stays there", Icons.Rounded.FolderOff) { model.app.keeper.forget() } }) else null,
             ))
             SectionTitle("Auto kit")
             KitCard(model)

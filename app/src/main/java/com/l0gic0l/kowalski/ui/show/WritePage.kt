@@ -57,12 +57,9 @@ fun WritePage(session: Session, s: Show) {
     val booth by session.booth.collectAsStateWithLifecycle()
     val place = rememberPlace(session.projector.takeIf { video != null })
     val done = s.player(seat.me)?.done == true
-    Halves(picture = {
+    Column(Modifier.fillMaxSize()) {
+    Halves(Modifier.weight(1f), picture = {
         Picture(session.projector, Modifier.fillMaxWidth())
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledIconButton({ if (booth.doing == Doing.PLAYING) session.stop() else session.watch() }, shapes = IconButtonDefaults.shapes()) { Icon(if (booth.doing == Doing.PLAYING) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, if (booth.doing == Doing.PLAYING) "Stop" else "Watch the clip") }
-            Timeline(clip.length, clip.parts, { l -> s.player(s.cast[l.id])?.seat }, place, Modifier.weight(1f), strong = { s.cast[it.id] == seat.me })
-        }
     }, controls = {
         if (mine.isEmpty()) Text("You have no lines this time. Enjoy the show.", style = MaterialTheme.typography.titleMedium)
         for (l in mine) {
@@ -81,6 +78,8 @@ fun WritePage(session: Session, s: Show) {
         if (mine.isNotEmpty()) Button({ seat.ask(Ask.Done(!done)) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (done) "Wait, change something" else "Done writing") }
         Waiting(session, s, "Go on without the rest")
     })
+    if (!keyboardUp) PlayBar(clip.length, clip.parts, { l -> s.player(s.cast[l.id])?.seat }, place, booth.doing == Doing.PLAYING, { if (booth.doing == Doing.PLAYING) session.stop() else session.watch(from = if (place.longValue >= clip.length - 300) 0 else place.longValue) }, enabled = video != null, strong = { s.cast[it.id] == seat.me }, onSeek = session::seek)
+    }
 }
 
 /** Whether the words can be said in the time there is. */

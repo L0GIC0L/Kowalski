@@ -59,21 +59,21 @@ private val IDEAS = listOf("nature documentary animals", "movie scene public dom
 
 /** From a video to a clip: first which video, then which piece of it. */
 @Composable
-fun AddScreen(model: AppModel, onBack: () -> Unit, onDone: (Clip) -> Unit) {
+fun AddScreen(model: AppModel, onBack: () -> Unit, onRequest: (com.l0gic0l.kowalski.post.Request) -> Unit, onDone: (Clip) -> Unit) {
     val cutting by model.cutting.collectAsStateWithLifecycle()
     val busy = cutting != com.l0gic0l.kowalski.ui.Cutting()
     fun back() { if (busy) model.leaveCutting() else onBack() }
     androidx.activity.compose.BackHandler(busy) { model.leaveCutting() }
-    if (busy) CutPage(model, ::back, onDone) else FindPage(model, onBack, onDone)
+    if (busy) CutPage(model, ::back, onDone) else FindPage(model, onBack, onRequest, onDone)
 }
 
 @Composable
-private fun FindPage(model: AppModel, onBack: () -> Unit, onDone: (Clip) -> Unit) {
+private fun FindPage(model: AppModel, onBack: () -> Unit, onRequest: (com.l0gic0l.kowalski.post.Request) -> Unit, onDone: (Clip) -> Unit) {
     val search by model.search.collectAsStateWithLifecycle()
     var words by rememberSaveable { mutableStateOf(search.words) }
     val keyboard = LocalSoftwareKeyboardController.current
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? -> uri?.let(model::openFile) }
-    val preset = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? -> uri?.let { model.openPreset(it, onDone) } }
+    val preset = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? -> uri?.let { model.openPack(it, onClip = onDone, onRequest = onRequest) } }
     fun go() { keyboard?.hide(); val link = YouTube.linkIn(words); if (link != null) model.openLink(link) else if (words.isNotBlank()) model.seek(words.trim()) }
     PageScaffold("New clip", onBack, typing = keyboardUp) { m ->
         LazyColumn(m.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp + barRoom), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -84,7 +84,7 @@ private fun FindPage(model: AppModel, onBack: () -> Unit, onDone: (Clip) -> Unit
             item {
                 Row(Modifier.widthIn(max = 720.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.VideoLibrary, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Fitting("From this phone") }
-                    FilledTonalButton({ preset.launch("*/*") }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.FileOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Fitting("Open a preset") }
+                    FilledTonalButton({ preset.launch("*/*") }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.FileOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Fitting("Open a file") }
                 }
             }
             search.trouble?.let { t -> item { TroubleCard(t, "Again", ::go) } }

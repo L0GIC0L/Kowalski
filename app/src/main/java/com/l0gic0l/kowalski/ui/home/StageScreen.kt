@@ -1,5 +1,7 @@
 package com.l0gic0l.kowalski.ui.home
 
+import com.l0gic0l.kowalski.post.Request
+import com.l0gic0l.kowalski.ui.post.Requests
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -50,14 +52,14 @@ val FACES = listOf("\uD83D\uDC27", "\uD83E\uDD8A", "\uD83D\uDC38", "\uD83D\uDC19
 
 /** Where shows are opened and joined. */
 @Composable
-fun StageScreen(model: AppModel, onClips: () -> Unit, onDub: (Dub) -> Unit) {
+fun StageScreen(model: AppModel, onClips: () -> Unit, onRequest: (Request) -> Unit, onAdd: () -> Unit, onClip: (Clip) -> Unit, onDub: (Dub) -> Unit) {
     val prefs by model.prefs.collectAsStateWithLifecycle()
     val dubs by model.shelf.dubs.collectAsStateWithLifecycle()
     val clips by model.shelf.clips.collectAsStateWithLifecycle()
     val rooms by model.app.finder.found.collectAsStateWithLifecycle()
     var profile by rememberSaveable { mutableStateOf(false) }
     var code by rememberSaveable { mutableStateOf(false) }
-    LifecycleStartEffect(model) { model.app.finder.look(model.app.scope); onStopOrDispose { model.app.finder.rest() } }
+    LifecycleStartEffect(model) { model.app.finder.look(model.app.scope); model.app.nearby.look(model.app.scope); onStopOrDispose { model.app.finder.rest(); model.app.nearby.rest() } }
     PageScaffold("Kowalski", null, subtitle = "Dub it together", clear = true, actions = {
         Surface(onClick = { profile = true }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.padding(end = 8.dp)) {
             Row(Modifier.padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Face(prefs.face, 0, 32.dp); Text(prefs.name.ifEmpty { "Your name" }, style = MaterialTheme.typography.labelLarge, maxLines = 1) }
@@ -85,6 +87,7 @@ fun StageScreen(model: AppModel, onClips: () -> Unit, onDub: (Dub) -> Unit) {
                 SmallCard("Solo take", if (clips.isEmpty()) "Make a clip first" else "All voices are yours", Icons.Rounded.Mic, voiceTint(1), sideShape(0, 2), Modifier.weight(1f)) { if (clips.isEmpty()) onClips() else model.host(alone = true) }
                 SmallCard("Clip maker", "${clips.size} ${if (clips.size == 1) "clip" else "clips"} on this phone", Icons.Rounded.ContentCut, voiceTint(2), sideShape(1, 2), Modifier.weight(1f), onClips)
             }
+            Requests(model, onRequest, onAdd, onClip, onClips)
             if (dubs.isNotEmpty()) {
                 SectionTitle("Fresh from the booth")
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) { items(dubs.take(8), { it.id }) { d -> DubCard(model, d, Modifier.width(220.dp)) { onDub(d) } } }

@@ -28,6 +28,15 @@ Android 8.0 or later. Most phones take the `arm64-v8a` APK.
 | Effects | 13 to choose from, a surprise at the premiere, or none |
 | Time | None, or 1 to 5 minutes |
 
+## Dub requests
+
+Nobody has to be there at the same time. Make a clip, tap "Ask others for their voices", and send the request:
+
+- **As a file**, in any messaging app. The others open it in Kowalski, record their voices, and send a file back.
+- **Over Wi-Fi.** While you offer it, the request shows up on the stage of the others, and their recordings come back by themselves.
+
+With the last voice the dub is put together. You can also finish it earlier; voices that are missing then keep their original sound.
+
 ## The clip maker
 
 The script comes from YouTube's captions, or the phone writes it. Lines can be split, joined, moved, reworded and given to up to 8 voices, or left
@@ -43,7 +52,8 @@ it removes voices, writes English captions, and tells speakers apart. Without it
 - All phones have to be on the same Wi-Fi or on one phone's hotspot. Some guest networks keep phones apart; a hotspot helps there.
 - Wear headphones to hear the clip while you record. Without them it plays silently, so that the microphone picks up your voice alone.
 - Bluetooth headphones are late. "Move every recording" in the settings makes up for it.
-- The host should keep the app open. Android soon stops apps that are out of sight, and the room with them.
+- Downloads, the making of clips and open shows go on in the background and with the screen off. A notice shows how far they are.
+- Finished dubs are exported to Movies/Kowalski, or to a folder of your choice. That folder also gets a backup of your clips after every change: links, lines and timing. The videos are fetched from YouTube again when they are needed; only those from your phone are in the backup themselves.
 - What is said between the phones is not encrypted. Play on networks you trust.
 - Download and share only what you may.
 

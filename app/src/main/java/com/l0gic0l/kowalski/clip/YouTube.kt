@@ -4,12 +4,15 @@ import android.content.Context
 import com.l0gic0l.kowalski.data.Journal
 import com.l0gic0l.kowalski.data.Said
 import com.l0gic0l.kowalski.data.idOf
+import com.l0gic0l.kowalski.data.replaceText
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -18,6 +21,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
 
 /** A video that can be cut into clips. */
 data class Video(val link: String, val title: String, val by: String, val picture: String?, val seconds: Double)
@@ -26,7 +31,9 @@ data class Video(val link: String, val title: String, val by: String, val pictur
 data class Raw(val video: File, val sound: File? = null)
 
 /** Videos from YouTube, through yt-dlp. It is unpacked the first time it is needed and brings itself up to date. */
-class YouTube(private val context: Context) {
+class YouTube(private val context: Context, client: () -> OkHttpClient) {
+    /** HTTP/2 would send all pieces over one connection. */
+    private val pieces by lazy { Pieces(client().newBuilder().protocols(listOf(Protocol.HTTP_1_1)).build()) }
     private val gate = Mutex()
     private var ready = false
     private val prefs by lazy { context.getSharedPreferences("ytdlp", Context.MODE_PRIVATE) }
@@ -42,8 +49,13 @@ class YouTube(private val context: Context) {
             }
         }
         ready = true
+    }
+
+    /** Unpacks yt-dlp and brings it up to date before anyone waits for it. */
+    suspend fun warm() {
+        try { prepare() } catch (e: Trouble) { return }
         // YouTube changes often, and an old yt-dlp soon stops working.
-        if (System.currentTimeMillis() - prefs.getLong(CHECKED, 0) > WEEK) runCatching { updateNow() }
+        if (System.currentTimeMillis() - prefs.getLong(CHECKED, 0) > WEEK) try { update() } catch (e: IOException) { Journal.note("YouTube", "No newer yt-dlp: $e") }
     }
 
     /** Fetches the newest yt-dlp and says which one that is. */
@@ -73,10 +85,35 @@ class YouTube(private val context: Context) {
     }
 
     /** What is known of the video behind [link]. */
-    suspend fun look(link: String): Video {
+    suspend fun look(link: String): Video = videoOf(about(link, false), link)
+
+    private fun told(link: String, sharp: Boolean) = File(context.cacheDir, "told/${idOf(clean(link) + sharp)}.json")
+
+    /**
+     * All that YouTube says of a video, with the addresses of its files. Asking takes a phone many seconds, so the
+     * answer is kept for as long as the addresses surely work.
+     */
+    private suspend fun about(link: String, sharp: Boolean): JsonObject {
         prepare()
-        return videoOf(answer(ask(link).addOption("-J").addOption("--ignore-no-formats-error")), link)
+        val file = told(link, sharp)
+        if (System.currentTimeMillis() - file.lastModified() < FRESH) runCatching { return withContext(Dispatchers.IO) { parse(file.readText()) } }
+        file.parentFile?.run { listFiles().orEmpty().filter { System.currentTimeMillis() - it.lastModified() > FRESH }.forEach { it.delete() } }
+        fun question() = ask(link).addOption("-J").addOption("-f", wanted(sharp)).addOption("--write-subs").addOption("--write-auto-subs")
+        val said = try {
+            // Most videos can be had without solving the puzzle in YouTube's player, which takes a phone longer than all the rest.
+            answer(question().addOption("--extractor-args", "youtube:player_skip=js"))
+        } catch (e: Trouble) {
+            Journal.note("YouTube", "Asking again, with the player")
+            try { answer(question()) } catch (e: Trouble) {
+                // Without a format there may still be a reason: the video is live, or held back.
+                if (e.cause?.message.orEmpty().contains("format is not available")) answer(ask(link).addOption("-J").addOption("--ignore-no-formats-error")) else throw e
+            }
+        }
+        if (sourcesOf(said) != null) withContext(Dispatchers.IO) { file.replaceText(said.toString()) }
+        return said
     }
+
+    private fun wanted(sharp: Boolean): String { val most = "[height<=${if (sharp) 720 else 480}]"; return "(bv[vcodec^=avc1]$most/bv$most)+(ba[ext=m4a]/ba)/b$most/b" }
 
     private suspend fun answer(request: YoutubeDLRequest): JsonObject {
         val said = withTimeoutOrNull(LIMIT) { run(request, UUID.randomUUID().toString()) { } } ?: throw Trouble("YouTube did not answer in time. Try again.")
@@ -89,7 +126,10 @@ class YouTube(private val context: Context) {
         val to = File(context.cacheDir, "captions-${UUID.randomUUID()}").apply { mkdirs() }
         try {
             // Those of the language that is spoken end in "orig"; others may be translations.
-            run(ask(link).addOption("--skip-download").addOption("--ignore-no-formats-error").addOption("--write-subs").addOption("--write-auto-subs").addOption("--sub-langs", ".*-orig,en").addOption("--sub-format", "json3").addOption("-o", "${to.path}/c.%(ext)s"), UUID.randomUUID().toString()) { }
+            // What was asked about the picture already says where the captions are.
+            val known = listOf(false, true).map { told(link, it) }.firstOrNull { f -> System.currentTimeMillis() - f.lastModified() < FRESH && runCatching { parse(f.readText()).let { hasOriginal(it) } }.getOrDefault(false) }
+            val request = if (known != null) YoutubeDLRequest(emptyList<String>()).addOption("--load-info-json", known.path).addOption("--no-warnings").addOption("--socket-timeout", "20") else ask(link)
+            run(request.addOption("--skip-download").addOption("--ignore-no-formats-error").addOption("--write-subs").addOption("--write-auto-subs").addOption("--sub-langs", ".*-orig,en").addOption("--sub-format", "json3").addOption("-o", "${to.path}/c.%(ext)s"), UUID.randomUUID().toString()) { }
             val file = to.listFiles().orEmpty().filter { it.extension == "json3" }.maxByOrNull { if ("-orig" in it.name) 1 else 0 } ?: return null
             return withContext(Dispatchers.Default) { captionsOf(parse(file.readText())) }
         } finally {
@@ -107,6 +147,7 @@ class YouTube(private val context: Context) {
         there(name)?.let { return it }
         // Those of other videos made room for this one long ago.
         folder.listFiles().orEmpty().filter { !it.name.startsWith(name) }.sortedByDescending { it.lastModified() }.drop(4).forEach { it.delete() }
+        if (quickly(link, sharp, name, onPart)) return there(name)!!
         val height = if (sharp) 720 else 480
         var last = 0f
         var second = false
@@ -121,6 +162,25 @@ class YouTube(private val context: Context) {
         }
         File(folder, "$name.done").createNewFile()
         there(name) ?: throw Trouble("YouTube did not give out that video. It may be too large.")
+    }
+
+    /** Fetches the files of a video without yt-dlp, which knows only one connection. False when that does not work, and yt-dlp has to do it. */
+    private suspend fun quickly(link: String, sharp: Boolean, name: String, onPart: (Float) -> Unit): Boolean {
+        val from = sourcesOf(about(link, sharp)) ?: return false
+        try {
+            // YouTube refuses who comes before the time for ads is over.
+            delay((from.from - System.currentTimeMillis()).coerceIn(0, 60_000))
+            val began = System.currentTimeMillis()
+            pieces.fetch(from.files.map { (end, source) -> source to File(folder, "$name.$end") }, onPart)
+            Journal.note("YouTube", "Fetched ${from.files.sumOf { (end, _) -> File(folder, "$name.$end").length() } / 1024} KB in ${System.currentTimeMillis() - began} ms")
+        } catch (e: IOException) {
+            Journal.note("YouTube", "yt-dlp has to fetch it: $e")
+            told(link, sharp).delete()
+            folder.listFiles().orEmpty().filter { it.name.startsWith("$name.") }.forEach { it.delete() }
+            return false
+        }
+        File(folder, "$name.done").createNewFile()
+        return there(name) != null
     }
 
     private fun there(name: String): Raw? {
@@ -144,6 +204,9 @@ class YouTube(private val context: Context) {
         const val LONGEST = 30 * 60
         /** One request of a slow phone, with the puzzle and all. */
         private const val LIMIT = 90_000L
+        /** YouTube's addresses work for about six hours. */
+        private const val FRESH = 4L * 3600 * 1000
+        private const val LARGEST = 600L shl 20
         private const val CHECKED = "checked"
         private const val WEEK = 7L * 24 * 3600 * 1000
 
@@ -170,6 +233,24 @@ class YouTube(private val context: Context) {
             "Failed to extract" in error || "report this issue" in error -> "YouTube gave no video. Try again, or update yt-dlp in Settings."
             else -> error.lines().lastOrNull { "ERROR" in it }?.substringAfter("ERROR:")?.trim()?.take(200)?.ifEmpty { null } ?: "YouTube gave no video. Updating yt-dlp in Settings may help."
         }
+
+        /** The files of one video by the ends of their names, and the time in ms from which YouTube gives them out. */
+        internal class Sources(val files: List<Pair<String, Source>>, val from: Long)
+
+        /** Null when the files are not plain ones, or too large. */
+        internal fun sourcesOf(j: JsonObject): Sources? {
+            val chosen = j.arr("requested_formats").mapNotNull { it as? JsonObject }.ifEmpty { listOf(j) }
+            val files = chosen.map { f ->
+                val url = f.words("url")?.takeIf { f.words("protocol") in setOf("https", "http") } ?: return null
+                val end = "${f.words("vcodec")?.take(4) ?: return null}.${f.words("ext")?.filter { it.isLetterOrDigit() } ?: return null}"
+                end to Source(url, (f["http_headers"] as? JsonObject).orEmpty().mapNotNull { (k, _) -> (f["http_headers"] as JsonObject).words(k)?.let { k to it } }.toMap(), f.words("filesize")?.toLongOrNull())
+            }
+            if (files.size > 2 || files.map { it.first }.toSet().size != files.size || files.sumOf { it.second.size ?: 0 } > LARGEST) return null
+            return Sources(files, chosen.maxOf { it.words("available_at")?.toDoubleOrNull() ?: 0.0 }.toLong() * 1000)
+        }
+
+        /** Whether captions in the spoken language, or in English, are among what is known of a video. */
+        internal fun hasOriginal(j: JsonObject): Boolean = listOf("subtitles", "automatic_captions").any { k -> (j[k] as? JsonObject).orEmpty().keys.any { it == "en" || it.endsWith("-orig") } }
 
         internal fun videoOf(j: JsonObject, link: String): Video {
             if (j.words("live_status") in setOf("is_live", "is_upcoming")) throw Trouble("Live videos cannot be dubbed.")

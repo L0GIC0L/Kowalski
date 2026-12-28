@@ -1,6 +1,8 @@
 package com.l0gic0l.kowalski
 
 import android.content.Intent
+import android.net.Uri
+import androidx.core.content.IntentCompat
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,6 +23,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         AnimationSpeed.refresh(this)
+        KowalskiApp.of(this).wake()
         if (savedInstanceState == null) opening.value = openingOf(intent)
         // The same recomposer setContent would make, except that animations run at the app's own speed.
         setContent(parent = window.decorView.createLifecycleAwareWindowRecomposer(AnimationSpeed, lifecycle)) { Shell(model, opening) }
@@ -33,13 +36,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        KowalskiApp.of(this).backstage.seen = true
         AnimationSpeed.refresh(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        KowalskiApp.of(this).backstage.seen = false
     }
 
     companion object {
         internal fun openingOf(intent: Intent?): Opening? = when (intent?.action) {
-            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { Opening(text = it) }
-            Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == "kowalski" && it.host == "join" }?.lastPathSegment?.let { Opening(code = it) }
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { Opening(text = it) } ?: IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let { Opening(file = it) }
+            Intent.ACTION_VIEW -> if (intent.data?.scheme == "content") Opening(file = intent.data) else intent.data?.takeIf { it.scheme == "kowalski" && it.host == "join" }?.lastPathSegment?.let { Opening(code = it) }
             else -> null
         }
     }

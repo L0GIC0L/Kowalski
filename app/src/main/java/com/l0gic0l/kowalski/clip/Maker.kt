@@ -51,6 +51,13 @@ class Maker(private val shelf: Shelf, private val youtube: YouTube, private val 
         }
     }
 
+    /** Fetches the pictures of a clip out of a backup. When that fails the clip stays as it was. */
+    suspend fun bring(clip: Clip, onStep: (Making) -> Unit): Clip = turns.withLock {
+        val link = clip.link?.takeIf(YouTube::knows) ?: throw Trouble("This clip does not say which video it is for.")
+        onStep(Making(Step.FETCH))
+        try { finish(clip, youtube.download(link, prefs.now.sharp) { onStep(Making(Step.FETCH, it)) }, onStep) } catch (e: Throwable) { if (shelf.clip(clip.id) == null) shelf.video(clip).delete(); throw e }
+    }
+
     private suspend fun finish(clip: Clip, raw: Raw, onStep: (Making) -> Unit): Clip {
         onStep(Making(Step.CUT))
         val video = shelf.video(clip)
