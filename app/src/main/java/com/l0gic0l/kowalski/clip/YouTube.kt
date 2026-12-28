@@ -76,7 +76,9 @@ class YouTube(private val context: Context) {
     suspend fun look(link: String): Video {
         prepare()
         val j = answer(ask(link).addOption("-J").addOption("--ignore-no-formats-error"))
-        val seconds = j.words("duration")?.toDoubleOrNull() ?: throw Trouble("Live videos cannot be dubbed.")
+        val seconds = j.words("duration")?.toDoubleOrNull()
+            // A video that YouTube holds back has no length either.
+            ?: throw Trouble(if (j.words("live_status") in setOf("is_live", "is_upcoming", "post_live")) "Live videos cannot be dubbed." else "YouTube does not give out this video right now. Try again later.")
         if (seconds > LONGEST) throw Trouble("That video is longer than ${LONGEST / 60} minutes. Choose a shorter one.")
         return Video(clean(link), j.words("title") ?: "Video", j.words("channel") ?: j.words("uploader").orEmpty(), j.words("thumbnail"), seconds)
     }
@@ -171,7 +173,7 @@ class YouTube(private val context: Context) {
             "unavailable" in error -> "That video is not available."
             "Unable to download" in error || "resolve" in error -> "Can't reach YouTube. Check your connection."
             // Then yt-dlp asks for a report to its makers, which is nothing for a player.
-            "please report this issue" in error -> "YouTube gave an answer that the app does not understand. Try again later, or look for an update in Settings."
+            "Failed to extract" in error || "report this issue" in error -> "YouTube gave an answer that the app does not understand. Try again later, or look for an update in Settings."
             else -> error.lines().lastOrNull { "ERROR" in it }?.substringAfter("ERROR:")?.trim()?.take(200)?.ifEmpty { null } ?: "YouTube gave no video. Updating yt-dlp in Settings may help."
         }
 

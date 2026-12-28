@@ -9,6 +9,8 @@ adb logcat -c || true
 result=${PIPESTATUS[0]}
 adb logcat -d >$OUT/log.txt
 grep -E 'Kowalski|Session|Studio|Maker|Host|YouTube|Mic|Finder|TestRunner|AndroidRuntime' $OUT/log.txt | tail -n 150
+# Why a test failed, which other apps can push out of the lines above.
+grep -A 6 'TestRunner: failed' $OUT/log.txt
 cp -r app/build/reports/androidTests $OUT/ 2>/dev/null
 [ "$result" = 0 ] || exit "$result"
 

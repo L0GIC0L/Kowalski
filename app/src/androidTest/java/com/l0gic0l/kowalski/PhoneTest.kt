@@ -26,7 +26,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -144,10 +143,11 @@ class PhoneTest {
     }
 
     @Test fun ytDlpStarts() = runBlocking {
-        // YouTube turns the machines of GitHub away, so only an answer that makes sense is asked for.
+        // YouTube turns the machines of GitHub away, so all that is asked for is that yt-dlp runs and asks it.
         val e = runCatching { app.youtube.look("https://www.youtube.com/watch?v=jNQXAC9IVRw") }
         e.getOrNull()?.let { assertEquals("Me at the zoo", it.title) }
-        assertNotNull(e.exceptionOrNull()?.message ?: "fine")
-        assertTrue("${e.exceptionOrNull()?.cause}", e.isSuccess || "yt-dlp" !in e.exceptionOrNull()!!.message.orEmpty())
+        // "[youtube]" is how yt-dlp begins what YouTube told it, and a video without a length is an answer too. When it does not start at all, both are missing.
+        val why = e.exceptionOrNull()
+        assertTrue("$why, ${why?.cause}", why == null || "[youtube]" in why.cause?.message.orEmpty() || "does not give out this video" in why.message.orEmpty())
     }
 }
