@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -54,6 +55,7 @@ class KowalskiApp : Application(), SingletonImageLoader.Factory {
         awake = true
         keeper.start()
         scope.launch { youtube.warm() }
+        scope.launch { delay(8_000); maker.hearOld() }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

@@ -255,8 +255,24 @@ class ScreensTest {
         shot("request-answered")
         rule.onNodeWithText("1 line, recorded by Milo", substring = true).assertDoesNotExist()
         rule.onNodeWithText("2 lines, recorded by Milo").assertExists()
+        // Neither who sent it nor who recorded matters: a third phone gets all of it from the second one, and can finish it.
+        val third = Posts(box("third"), model.shelf, app.maker, app.studio, box("s"))
+        val on = File(app.cacheDir, "on").apply { outputStream().use { theirs.write(done, it) } }
+        fun opened(p: Posts, f: File) = box("on2").let { b -> f.inputStream().use { Pack.read(it, b) }; p.openRequest(b) }
+        val passed = opened(third, on)
+        assertEquals(listOf("Milo") to setOf(1), passed.answers.map { it.name } to passed.answers.single().roles)
+        val full = third.answer(passed.id, Answer(passed.id, "t", "Theo", "x", setOf(0, 2), at = 1), wav)
+        assertTrue(full.open.isEmpty())
+        // Back on the first phone only what is new is taken in, and opening it twice changes nothing.
+        val whole = File(app.cacheDir, "whole").apply { outputStream().use { third.write(full, it) } }
+        assertEquals(setOf("Milo", "Theo"), opened(model.posts, whole).answers.map { it.name }.toSet())
+        assertEquals(2, opened(model.posts, whole).answers.size)
+        assertTrue(model.posts.all.value.single().let { it.mine && it.open.isEmpty() })
+        // Someone else for one of two voices takes only that one.
+        val less = model.posts.answer(mine.id, Answer(mine.id, "k", "Kim", "x", setOf(0)), wav)
+        assertEquals(setOf(2), less.answers.first { it.name == "Theo" }.roles)
         // Someone else for the same voice takes the place of the first.
-        assertEquals(listOf("Juno"), model.posts.answer(mine.id, Answer(mine.id, "j", "Juno", "x", setOf(0, 1)), wav).answers.map { it.name })
+        assertEquals(listOf("Juno"), model.posts.answer(mine.id, Answer(mine.id, "j", "Juno", "x", setOf(0, 1, 2)), wav).answers.map { it.name })
         model.posts.delete(mine)
         rule.waitForIdle()
         rule.onNodeWithText("Dub requests").assertDoesNotExist()

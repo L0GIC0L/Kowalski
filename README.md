@@ -35,17 +35,19 @@ A phone that loses the connection comes back to where the show is. When the time
 
 Nobody has to be there at the same time. Make a clip, tap "Ask others for their voices", and send the request:
 
-- **As a file**, in any messaging app. The others open it in Kowalski, record their voices, and send a file back.
-- **Over Wi-Fi.** While you offer it, the request shows up on the stage of the others, and their recordings come back by themselves.
+- **As a file**, in any messaging app. Whoever gets it opens it in Kowalski, records voices, and sends it on or back. The recordings so far go with it.
+- **Over Wi-Fi.** While you offer it, the request shows up on the stage of everybody there, and their recordings come in by themselves.
 
-With the last voice the dub is put together. You can also finish it earlier; voices that are missing then keep their original sound.
+A request belongs to nobody: anybody who has it can add voices, pass it on, and finish it, and several people can record on one phone. The dub is put together wherever the last voice comes in. You can also finish it earlier; voices that are missing then keep their original sound.
 
 ## The clip maker
 
 The script comes from YouTube's captions, or the phone writes it. Lines can be split, joined, moved, reworded and given to up to 8 voices, or left
 to the original voice. **Two or more voices can speak at once**: tap "Add a voice" on a line, or add a line where somebody speaks already. A clip can be shared as a preset: a small file with the script and the place in the video, and not the video itself.
 
-What becomes of the original voices is up to each clip: they are **cut out** while music and noises stay, **muted** under each line, or **kept low**.
+Up to 2 seconds of the video before and after come along with each new clip, as room for extra sounds, and the microphone listens a little before and after every line.
+
+What becomes of the original voices is up to each clip: they are **cut out** while music and noises stay (where nobody speaks, the original sound is left alone), **muted** under each line, or **kept low**.
 
 The **auto kit** (190 MB, fetched once when you want it) does the automatic part on the phone itself, with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx):
 it removes voices, writes English captions, and tells speakers apart. Without it, scripts come from YouTube only and lines are muted.

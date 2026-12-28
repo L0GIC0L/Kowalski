@@ -67,10 +67,8 @@ fun Requests(model: AppModel, onRequest: (Request) -> Unit, onAdd: () -> Unit, o
 
 private fun stateOf(r: Request): String = when {
     r.dub != null -> "The dub is finished"
-    r.mine -> "${r.roles.size - r.open.size} of ${r.roles.size} voices are there"
-    r.sent -> "Handed in to ${r.from}"
-    r.answers.isNotEmpty() -> "Recorded. Send it back to ${r.from}."
-    else -> "${r.from} asks for your voice"
+    r.answers.isEmpty() && !r.mine -> "${r.from} asks for voices"
+    else -> "${r.roles.size - r.open.size} of ${r.roles.size} voices are there"
 }
 
 @Composable
@@ -95,11 +93,11 @@ fun RequestScreen(model: AppModel, id: String, onBack: () -> Unit, onClip: (Clip
     var deleting by remember { mutableStateOf(false) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { model.openPack(it, onClip = onClip, onRequest = onRequest) } }
     LifecycleStartEffect(model) { model.app.nearby.look(model.app.scope); onStopOrDispose { model.app.nearby.rest() } }
-    PageScaffold(r.clip.title, onBack, subtitle = if (r.mine) "Your request" else "${r.from} asks for your voice", actions = { IconButton({ deleting = true }) { Icon(Icons.Rounded.Delete, "Delete the request") } }) { m ->
+    PageScaffold(r.clip.title, onBack, subtitle = if (r.mine) "Your request" else "Sent by ${r.from}", actions = { IconButton({ deleting = true }) { Icon(Icons.Rounded.Delete, "Delete the request") } }) { m ->
         PageColumns(m, {
             dubs.firstOrNull { it.id == r.dub }?.let { d -> Button({ onDub(d.id) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Icon(Icons.Rounded.Movie, null); Spacer(Modifier.width(8.dp)); Text("Watch the dub") } }
             joining?.takeIf { it.first == r.id }?.let { (_, p) -> Panel { Text("Putting the dub together", style = MaterialTheme.typography.titleMedium); LinearWavyProgressIndicator({ p }, Modifier.fillMaxWidth()) } }
-            SectionTitle(if (r.mine) "Voices" else "Which voices are yours?")
+            SectionTitle("Voices")
             Stack(r.roles) { role, shape ->
                 val by = r.answers.lastOrNull { role in it.roles }
                 val c = voiceTint(role)
@@ -115,21 +113,19 @@ fun RequestScreen(model: AppModel, id: String, onBack: () -> Unit, onClip: (Clip
             }
             Button({ model.record(r, chosen.toSet()); chosen = emptyList() }, enabled = chosen.isNotEmpty(), shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Rounded.Mic, null); Spacer(Modifier.width(8.dp)); Text(if (chosen.isEmpty()) "Tap the voices you want to record" else "Record ${chosen.size} ${if (chosen.size == 1) "voice" else "voices"}") }
         }, {
-            if (r.mine) {
-                SectionTitle("Send it to the others")
-                Text("They open the file in Kowalski, record their voices, and send a file back to you.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button({ model.shareRequest(r) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Rounded.Share, null); Spacer(Modifier.width(8.dp)); Text("Send in a messaging app") }
-                Surface(shape = corner(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) { SwitchRow("Offer it in this Wi-Fi", "It shows up on the stage of the others, and their recordings come back by themselves", Icons.Rounded.Wifi, offering == r.id) { if (it) model.offer(r) else model.withdraw() } }
-                SectionTitle("What came back")
-                FilledTonalButton({ open.launch("*/*") }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.FileOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Open a recording you were sent") }
-                for (a in r.answers) Panel { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Face(a.face, a.roles.min(), 44.dp); Column(Modifier.weight(1f)) { Text(a.name, style = MaterialTheme.typography.titleMedium); Text(a.roles.sorted().joinToString { r.clip.roleName(it) }, style = MaterialTheme.typography.bodySmall) }; IconButton({ model.posts.remove(r, a) }) { Icon(Icons.Rounded.Delete, "Remove the recording of ${a.name}") } } }
-                if (r.answers.isNotEmpty() && (r.dub == null || dubs.none { it.id == r.dub })) OutlinedButton({ model.combine(r) }, enabled = joining == null, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text(if (r.open.isEmpty()) "Put it together" else "Put it together without the rest") }
-                if (r.open.isNotEmpty()) Text("With the last voice the dub is put together by itself.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else r.answers.firstOrNull()?.let { a ->
-                SectionTitle(if (r.sent) "Handed in" else "Send it back")
-                Button({ model.shareAnswer(r, a) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Rounded.Share, null); Spacer(Modifier.width(8.dp)); Text("Send in a messaging app") }
-                FilledTonalButton({ model.handIn(r, a) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Wifi, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Hand in over this Wi-Fi") }
+            SectionTitle(if (r.answers.isEmpty()) "Send it to others" else "Pass it on")
+            Text(if (r.answers.isEmpty()) "Anybody can open it in Kowalski, record voices and send it on, to you or to somebody else." else "The recordings go with it. Anybody can add voices, and the dub is put together wherever the last one comes in.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button({ model.shareRequest(r) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Rounded.Share, null); Spacer(Modifier.width(8.dp)); Text("Send in a messaging app") }
+            Surface(shape = corner(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) { SwitchRow("Offer it in this Wi-Fi", "It shows up on the stage of everybody here, and their recordings come in by themselves", Icons.Rounded.Wifi, offering == r.id) { if (it) model.offer(r) else model.withdraw() } }
+            SectionTitle("Recordings")
+            FilledTonalButton({ open.launch("*/*") }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.FileOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Open a recording you were sent") }
+            for (a in r.answers) Panel { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Face(a.face, a.roles.min(), 44.dp); Column(Modifier.weight(1f)) { Text(a.name, style = MaterialTheme.typography.titleMedium); Text(a.roles.sorted().joinToString { r.clip.roleName(it) }, style = MaterialTheme.typography.bodySmall) }; IconButton({ model.posts.remove(r, a) }) { Icon(Icons.Rounded.Delete, "Remove the recording of ${a.name}") } } }
+            if (r.answers.isNotEmpty() && (r.dub == null || dubs.none { it.id == r.dub })) OutlinedButton({ model.combine(r) }, enabled = joining == null, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text(if (r.open.isEmpty()) "Put it together" else "Put it together without the rest") }
+            if (!r.mine) r.answers.maxByOrNull { it.at }?.let { a ->
+                TextButton({ model.shareAnswer(r, a) }, modifier = Modifier.fillMaxWidth()) { Text("Send only the recording of ${a.name}") }
+                TextButton({ model.handIn(r, a) }, modifier = Modifier.fillMaxWidth()) { Text("Hand it in over this Wi-Fi") }
             }
+            if (r.open.isNotEmpty()) Text("With the last voice the dub is put together by itself.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         })
     }
     if (deleting) AlertDialog({ deleting = false }, title = { Text("Delete this request?") }, text = { Text("Its recordings go with it. A finished dub stays.") }, confirmButton = { TextButton({ deleting = false; if (offering == r.id) model.withdraw(); model.posts.delete(r) }) { Text("Delete") } }, dismissButton = { TextButton({ deleting = false }) { Text("Keep") } })

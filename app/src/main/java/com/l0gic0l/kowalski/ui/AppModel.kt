@@ -176,7 +176,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Makes the sound without voices, for a clip that was made before the kit was there. */
     fun mute(clip: Clip) = labor("Taking the voices out", "Taking the voices out") {
         busyWith.value = clip.id to Making(Step.VOICES)
-        try { if (!app.maker.bed(clip)) tell("The voices could not be taken out. Lines are muted instead.") } finally { busyWith.value = null }
+        try { if (!app.maker.bed(clip)) tell("The voices could not be taken out. Lines are muted instead.") else app.maker.hearOld() } finally { busyWith.value = null }
     }
 
     /** Fetches the pictures of a clip that came out of a backup. */
@@ -223,7 +223,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             unpacked(file) { kind, box ->
                 when (kind) {
                     Pack.BACKUP -> { val n = withContext(Dispatchers.IO) { app.keeper.read(box) }; tell(if (n == 0) "Everything in that backup is here already" else "$n ${if (n == 1) "clip" else "clips"} brought back") }
-                    Pack.REQUEST -> onRequest(withContext(Dispatchers.IO) { app.posts.openRequest(box) })
+                    Pack.REQUEST -> { val r = withContext(Dispatchers.IO) { app.posts.openRequest(box) }; onRequest(r); if (r.open.isEmpty() && r.dub == null) combine(r) }
                     Pack.ANSWER -> { val r = withContext(Dispatchers.IO) { app.posts.openAnswer(box) }; onRequest(r); arrived(r) }
                     else -> throw Trouble("That is no file of Kowalski.")
                 }
@@ -284,9 +284,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun offer(r: Request) = attempt("Offering the request") {
         withdraw()
         val file = File(app.cacheDir, "offered/request").apply { parentFile?.mkdirs() }
-        val b = withContext(Dispatchers.IO) { posts.write(r, file); Postbox(file, File(app.cacheDir, "offered")) { got -> unpacked(got) { kind, at -> if (kind != Pack.ANSWER) throw Trouble("That is no recording."); val now = posts.openAnswer(at); viewModelScope.launch { arrived(now) } } } }
+        val b = withContext(Dispatchers.IO) { posts.write(r, file); Postbox(file, File(app.cacheDir, "offered")) { got -> unpacked(got) { kind, at -> if (kind != Pack.ANSWER) throw Trouble("That is no recording."); val now = posts.openAnswer(at)
+            // Whoever fetches the request from now on gets this recording with it.
+            withContext(Dispatchers.IO) { val new = File(file.path + ".new"); posts.write(now, new); new.renameTo(file) }
+            viewModelScope.launch { arrived(now) }
+        } } }
         box = b
-        app.nearby.tell("${r.clip.title.take(24)}, ${r.from.take(12)} #${r.mark}", b.port)
+        app.nearby.tell("${r.clip.title.take(38)} #${r.mark}", b.port)
         boxWork = app.backstage.begin("Waiting for recordings over Wi-Fi")
         offered.value = r.id
     }
@@ -307,13 +311,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Brings the answer over Wi-Fi to whoever asked. */
     fun handIn(r: Request, a: Answer) = attempt("Handing in") {
         val near = app.nearby.found.value.firstOrNull { it.name.contains("#${r.mark}") }
-        val address = near?.address ?: r.address ?: throw Trouble("${r.from} is not in this Wi-Fi. Send it as a file.")
+        val address = near?.address ?: r.address ?: throw Trouble("Nobody offers this request in this Wi-Fi now. Send it as a file.")
         val file = File(app.cacheDir, "answer")
         try {
             withContext(Dispatchers.IO) { posts.write(r, a, file) }
-            try { Postbox.bring(address, near?.port ?: r.port, file, { app.nearby.socket(address) }) } catch (e: java.net.SocketException) { throw Trouble("${r.from} does not answer in this Wi-Fi. Send it as a file.", e) } catch (e: java.net.SocketTimeoutException) { throw Trouble("${r.from} does not answer in this Wi-Fi. Send it as a file.", e) }
+            try { Postbox.bring(address, near?.port ?: r.port, file, { app.nearby.socket(address) }) } catch (e: java.net.SocketException) { throw Trouble("The other phone does not answer in this Wi-Fi. Send it as a file.", e) } catch (e: java.net.SocketTimeoutException) { throw Trouble("The other phone does not answer in this Wi-Fi. Send it as a file.", e) }
             posts.sent(r.id)
-            tell("${r.from} has your recording")
+            tell("Your recording is there")
         } finally { file.delete() }
     }
 
@@ -324,10 +328,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val at = box()
         val desk = Desk(r, roles, p.name.ifEmpty { "Me" }, p.face, posts, at) { take, timing ->
             attempt("Keeping the recording") {
-                val a = Answer(r.id, idOf(app.prefs.key + r.id), p.name.ifEmpty { "Somebody" }, p.face, roles, System.currentTimeMillis(), timing)
+                // Several people can record on one phone, each their own voices.
+                val a = Answer(r.id, idOf(app.prefs.key + r.id + roles.sorted()), p.name.ifEmpty { "Somebody" }, p.face, roles, System.currentTimeMillis(), timing)
                 val now = withContext(Dispatchers.IO) { posts.answer(r.id, a, take) }
                 leave()
-                if (r.mine) arrived(now) else if (r.address != null) handIn(now, now.answers.first())
+                // It is put together wherever the last voice comes in, whoever sent the request out.
+                if (now.open.isEmpty()) combine(now) else tell("${now.open.size} ${if (now.open.size == 1) "voice is" else "voices are"} still open")
+                if (!r.mine && r.address != null) now.answers.firstOrNull { it.who == a.who }?.let { handIn(now, it) }
             }
         }
         enter(Session(app, desk, shelf, app.maker, app.studio, app.prefs, at), "Recording for ${r.from}")

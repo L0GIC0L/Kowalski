@@ -39,17 +39,18 @@ tap() {
   echo "::error::There is no '$1' on the screen"; screen | grep -oP 'text="\K[^"]+'; adb exec-out screencap -p >$OUT/missing.png; adb logcat -d | grep -E ' (Finder|Guest|Session|AndroidRuntime) *:' | tail -n 40; exit 1
 }
 sees() { for _ in $(seq 20); do screen | grep -q "$1" && return; sleep 1; done; return 1; }
-back() { adb shell input keyevent BACK; sleep 1; }
+# A sheet that is just sliding in may not hear the first BACK.
+unname() { sees "Your name" || return 0; for _ in 1 2 3 4 5; do adb shell input keyevent BACK; sleep 2; screen | grep -q "Your name" || return 0; done; }
 adb shell am start -W -n $APP/com.l0gic0l.kowalski.MainActivity
 # The first start asks for a name.
-sees "Your name" && back
+unname
 tap "Host a show"
 sees "Code to join" || { echo "::error::No show was opened"; exit 1; }
 code=$(screen | grep -oP 'text="\K[A-Z0-9]{3} [A-Z0-9]{4}(?=")' | tr -d ' ')
 echo "The code is $code"
 
 adb shell am start -W -n $GUEST/com.l0gic0l.kowalski.MainActivity
-sees "Your name" && back
+unname
 echo "Joining from the list"
 tap "Skipper's show|Skipper&apos;s show"
 sees "2 of 8 players" || { echo "::error::Joining from the list failed"; tap "2 of 8 players"; }

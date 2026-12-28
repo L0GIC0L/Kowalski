@@ -1,8 +1,5 @@
-Joining a show is more dependable.
-
-- A phone set up from another one's backup is no longer turned away
-- Shows are looked for again when the first try gets no answer
-- The right network is used with a hotspot, and with mobile data on
-- A warning when a VPN is on, as it can keep phones apart
-- While joining, the app says what is wrong instead of only knocking
-- The host is told when nobody can reach the phone
+- New clips bring up to 2 seconds before and after along, and every line has more room for extra sounds
+- Dub requests are open to anybody: add voices, pass them on with the recordings so far, and finish the dub on any phone
+- Music stays untouched where nobody speaks
+- Joining is more dependable: a warning when a VPN is on, better with hotspots and mobile data, and it says what is wrong
+- A phone set up from a backup is no longer turned away

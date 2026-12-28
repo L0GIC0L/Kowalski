@@ -5,23 +5,33 @@ import java.io.IOException
 import com.l0gic0l.kowalski.data.Clip
 import com.l0gic0l.kowalski.data.Line
 import com.l0gic0l.kowalski.data.Original
+import com.l0gic0l.kowalski.data.Span
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** Puts dubs together. Knows nothing of Android, so that it can be tested on its own. */
 object Mixer {
-    /** Room around a line: a word may begin a little early and end a little late. */
+    /** How long before a line somebody is told to speak. The microphone listens earlier and longer, for a breath, a laugh or a word more. */
     const val BEFORE = 150L
-    const val AFTER = 450L
+    private const val EARLY = 1_000L
+    private const val LATE = 1_000L
+    /** This close to an end of the clip, everything up to it belongs to the line. */
+    private const val EDGE = 3_000L
+    /** Speech in the original goes with this much around it, which is longer than the fade to the sound without voices. */
+    private const val ROUND = 300L
     /** No effect sounds on for longer than this after a line. */
     private const val LONGEST_ECHO = 3_000L
 
     /** When the microphone counts for [line], so that it does not run into the next of the [own] lines. */
     fun window(line: Line, own: List<Line>, length: Long): LongRange {
-        val next = own.filter { it.from > line.from }.minOfOrNull { it.from } ?: length
-        val last = own.filter { it.from < line.from }.maxOfOrNull { it.to } ?: 0
-        return maxOf(0, minOf(line.from, maxOf(line.from - BEFORE, last)))..minOf(length, maxOf(line.to, minOf(line.to + AFTER, next)))
+        val next = own.filter { it.from > line.from }.minOfOrNull { it.from }
+        val last = own.filter { it.from < line.from }.maxOfOrNull { it.to }
+        // The pause between two lines is shared, more of it going to the end of the first.
+        fun share(from: Long, to: Long) = from + (to - from).coerceAtLeast(0) * 3 / 5
+        val from = if (last == null) (if (line.from <= EDGE) 0 else line.from - EARLY) else maxOf(line.from - EARLY, share(last, line.from))
+        val to = if (next == null) (if (length - line.to <= EDGE) length else line.to + LATE) else minOf(line.to + LATE, share(line.to, next))
+        return minOf(line.from, from).coerceAtLeast(0)..maxOf(line.to, to).coerceAtMost(length)
     }
 
     /**
@@ -90,13 +100,14 @@ object Mixer {
     /** How much of the original sound is heard at each millisecond, from 0 to 1, with short fades. */
     internal fun originalGain(clip: Clip, hasBed: Boolean): FloatArray {
         val size = clip.length.toInt() + 2
-        // With a sound that has no voices, that one is heard everywhere but where a line keeps its own voice.
-        val g = FloatArray(size) { if (hasBed) 0f else 1f }
+        // Taking voices out dulls the music too. So the sound without voices is only heard while somebody speaks, if that is known.
+        val g = FloatArray(size) { if (hasBed && clip.heard == null) 0f else 1f }
         fun fill(from: Long, to: Long, v: Float) { for (i in from.toInt().coerceIn(0, size) until to.toInt().coerceIn(0, size)) g[i] = v }
         val low = if (clip.original == Original.KEEP) 0.25f else 0f
         if (!hasBed) for (l in clip.parts) fill(l.from - 60, l.to + 120, low)
+        else for (s in clip.heard.orEmpty() + clip.parts.map { Span(it.from, it.to) }) fill(s.from - ROUND, s.to + ROUND, 0f)
         for (l in clip.lines) if (!l.dubbed) fill(l.from - 60, l.to + 120, 1f)
-        val step = 1f / 40
+        val step = 1f / if (hasBed) 200 else 40
         for (i in 1 until size) g[i] = g[i].coerceIn(g[i - 1] - step, g[i - 1] + step)
         for (i in size - 2 downTo 0) g[i] = maxOf(g[i], g[i + 1] - step)
         return g

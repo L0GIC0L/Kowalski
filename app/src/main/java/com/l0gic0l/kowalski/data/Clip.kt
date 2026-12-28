@@ -25,6 +25,10 @@ data class Line(val id: Int, val from: Long, val to: Long, val text: String = ""
     companion object { const val ORIGINAL = -1 }
 }
 
+/** A time in a clip, in ms. */
+@Serializable
+data class Span(val from: Long, val to: Long)
+
 /** A piece of a video with its script: all that another phone needs to make the same clip for itself. */
 @Serializable
 data class Clip(
@@ -41,6 +45,11 @@ data class Clip(
     val lines: List<Line> = emptyList(),
     val original: Original = Original.REMOVE,
     val made: Long = 0,
+    /** Room before and after the piece that was chosen, for sounds and words of the players. In ms, and within the clip. */
+    val lead: Long = 0,
+    val tail: Long = 0,
+    /** When anybody speaks in the original, whether it is in a line or not. Null if nobody has listened yet. */
+    val heard: List<Span>? = null,
 ) {
     val length: Long get() = end - start
 
@@ -63,6 +72,8 @@ data class Clip(
         /** Five minutes. The recording of one player is in memory, and everything else is mixed from files. */
         const val LONGEST = 300_000L
         const val SHORTEST = 200L
+        /** The most that is added on either side of what was chosen. */
+        const val ROOM = 2_000L
         const val MOST_ROLES = 8
         const val MOST_LINES = 400
     }
@@ -81,3 +92,13 @@ data class Said(val words: List<String>, val at: List<Long>, val turns: Set<Int>
 
 /** Someone who was heard speaking from one time to another, in ms. */
 data class Turn(val from: Long, val to: Long, val who: Int)
+
+/** The times of all [turns] together, whoever speaks. Short pauses count as speech. */
+fun spans(turns: List<Turn>): List<Span> {
+    val out = ArrayList<Span>()
+    for (t in turns.sortedBy { it.from }) {
+        val last = out.lastOrNull()
+        if (last != null && t.from - last.to < 800) out[out.lastIndex] = Span(last.from, maxOf(last.to, t.to)) else out += Span(t.from, t.to)
+    }
+    return out
+}
