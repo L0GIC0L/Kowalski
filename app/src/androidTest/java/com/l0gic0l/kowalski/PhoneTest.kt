@@ -1,7 +1,9 @@
 package com.l0gic0l.kowalski
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.media.MediaMetadataRetriever
+import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.l0gic0l.kowalski.clip.Raw
@@ -40,7 +42,10 @@ class PhoneTest {
 
     @Before fun start() {
         box.deleteRecursively(); box.mkdirs()
-        phone.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.RECORD_AUDIO)
+        // UiAutomation has a call for this only from Android 9 on. The permission is there once the command's output has ended.
+        phone.uiAutomation.executeShellCommand("pm grant ${app.packageName} ${Manifest.permission.RECORD_AUDIO}")
+            .let(ParcelFileDescriptor::AutoCloseInputStream).use { it.readBytes() }
+        assertEquals(PackageManager.PERMISSION_GRANTED, app.checkSelfPermission(Manifest.permission.RECORD_AUDIO))
     }
 
     private fun asset(name: String) = File(box, name).also { to -> phone.context.assets.open(name).use { from -> to.outputStream().use(from::copyTo) } }
