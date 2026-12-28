@@ -118,9 +118,12 @@ class PhoneTest {
                 withTimeout(400_000) { host.show.first { it!!.phase == Phase.SCREEN || it.trouble != null } }.let { assertNull(it!!.trouble) }
                 val dub = withTimeout(120_000) { b.dub.first { it != null }!! }
                 withContext(Dispatchers.IO) { check(dub, 6_000); check(a.dub.value!!, 6_000) }
+                // Android lets one player of a phone be heard and pauses the other. Two phones would not do that to each other.
+                for (s in listOf(a, b)) s.projector.player.run { setAudioAttributes(audioAttributes, false) }
                 a.screen(true, 0)
                 kotlinx.coroutines.delay(3_500)
-                assertTrue("both play", a.projector.player.isPlaying && b.projector.player.isPlaying)
+                val how = listOf(a, b).joinToString { s -> s.projector.player.run { "state $playbackState, wanted $playWhenReady, held back $playbackSuppressionReason, at $currentPosition, $playerError" } }
+                assertTrue("both play: $how", a.projector.player.isPlaying && b.projector.player.isPlaying)
                 val apart = abs(a.projector.position - b.projector.position)
                 assertTrue("$apart ms apart", apart < 200)
                 a.close(); b.close()
