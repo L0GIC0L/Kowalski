@@ -219,7 +219,7 @@ fun ReadAlong(lines: List<Line>, text: (Line) -> String, who: (Line) -> String?,
 
 @Composable
 private fun FillingText(words: String, line: Line, place: LongState, color: Color, large: Boolean) {
-    val pale = MaterialTheme.colorScheme.onSurface.copy(alpha = if (large) 0.45f else 0.35f)
+    val pale = MaterialTheme.colorScheme.onSurface.copy(alpha = if (large) 0.6f else 0.45f)
     val style = (if (large) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium).copy(fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
     val shown by remember(words, line) { derivedStateOf { val part = ((place.longValue - line.from).toFloat() / (line.to - line.from).coerceAtLeast(1)).coerceIn(0f, 1f); (words.length * part).toInt() } }
     Text(androidx.compose.ui.text.buildAnnotatedString {

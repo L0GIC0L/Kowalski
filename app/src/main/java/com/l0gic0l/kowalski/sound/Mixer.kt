@@ -14,6 +14,8 @@ object Mixer {
     /** Room around a line: a word may begin a little early and end a little late. */
     const val BEFORE = 150L
     const val AFTER = 450L
+    /** No effect sounds on for longer than this after a line. */
+    private const val LONGEST_ECHO = 3_000L
 
     /** When the microphone counts for [line], so that it does not run into the next of the [own] lines. */
     fun window(line: Line, own: List<Line>, length: Long): LongRange {
@@ -26,7 +28,7 @@ object Mixer {
      * What one player hands in: the [take] with its effects, evened out, and with the noises they dropped. One channel as
      * long as the clip, given to [out] in pieces: a line with an effect is only in memory for as long as it is heard.
      */
-    fun voice(clip: Clip, own: List<Line>, take: ShortArray, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long = 0, out: (ShortArray, Int) -> Unit) {
+    fun voice(clip: Clip, own: List<Line>, take: ShortArray, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long = 0, part: LongRange? = null, out: (ShortArray, Int, Int) -> Unit) {
         class Sound(val at: Int, val loud: Float, val make: () -> FloatArray) { val x by lazy(make) }
         // Two lines of one player at the same time are one sound of one microphone, which must not be heard twice.
         var heard = 0L
@@ -34,6 +36,7 @@ object Mixer {
             val w = window(l, own, clip.length).let { maxOf(it.first, heard)..it.last }
             if (w.last - w.first < 20) return@mapNotNull null
             heard = w.last
+            if (part != null && (w.first > part.last || w.last + LONGEST_ECHO < part.first)) return@mapNotNull null
             Sound(samples(w.first), 1f) {
                 val from = samples(w.first - shift)
                 val part = FloatArray(samples(w.last - w.first)) { i -> take.getOrElse(from + i) { 0 } / 32768f }
@@ -45,8 +48,8 @@ object Mixer {
         val all = (lines + drops.map { d -> Sound(samples(d.at), 0.8f) { d.pad.sound } }).toMutableList()
         val size = samples(clip.length)
         val sum = FloatArray(BLOCK)
-        val part = ShortArray(BLOCK)
-        for (at in 0 until size step BLOCK) {
+        val piece = ShortArray(BLOCK)
+        for (at in blocks(part, size)) {
             val n = minOf(BLOCK, size - at)
             sum.fill(0f)
             all.removeAll { s ->
@@ -55,13 +58,16 @@ object Mixer {
                 for (i in maxOf(at, s.at) until minOf(at + n, s.at + x.size)) sum[i - at] += x[i - s.at] * s.loud
                 s.at + x.size <= at + n
             }
-            for (i in 0 until n) part[i] = short(sum[i])
-            out(part, n)
+            for (i in 0 until n) piece[i] = short(sum[i])
+            out(piece, n, at)
         }
     }
 
     /** The same as a file. */
-    fun voice(clip: Clip, own: List<Line>, take: ShortArray, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long, to: File) = Wav.Writer(to, 1, samples(clip.length)).use { w -> voice(clip, own, take, effects, drops, shift) { part, n -> w.write(part, n) } }
+    fun voice(clip: Clip, own: List<Line>, take: ShortArray, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long, to: File, part: LongRange? = null) = Wav.Writer(to, 1, samples(clip.length)).use { w -> voice(clip, own, take, effects, drops, shift, part, w::write) }
+
+    /** Where the pieces begin that make up [part], in ms, of a sound of [size] frames. */
+    private fun blocks(part: LongRange?, size: Int): IntProgression = if (part == null) 0 until size step BLOCK else samples(part.first.coerceAtLeast(0)) / BLOCK * BLOCK until samples(part.last).coerceAtMost(size) step BLOCK
 
     /** Brings speech to about the same loudness for everyone. Silence stays silence. */
     internal fun level(x: FloatArray) {
@@ -126,8 +132,8 @@ object Mixer {
         }
     }
 
-    /** Writes everything together to [to]: the [ground], and the file of each player in [voices]. */
-    fun mix(ground: File, voices: List<File>, to: File) {
+    /** Writes everything together to [to]: the [ground], and the file of each player in [voices]. Outside of [part], in ms, it stays silent. */
+    fun mix(ground: File, voices: List<File>, to: File, part: LongRange? = null) {
         val open = ArrayList<Wav.Reader>()
         try {
             val behind = Wav.Reader(ground).also(open::add)
@@ -140,7 +146,9 @@ object Mixer {
             var duck = 1f
             var loud = 0f
             Wav.Writer(to, 2, behind.frames).use { out ->
-                for (at in 0 until behind.frames step BLOCK) {
+                val all = blocks(part, behind.frames)
+                open.forEach { it.skip(all.first) }
+                for (at in all) {
                     val n = minOf(BLOCK, behind.frames - at)
                     behind.read(x, n)
                     sum.fill(0f)
@@ -151,7 +159,7 @@ object Mixer {
                         duck += (aim - duck) * if (aim < duck) 0.002f else 0.0002f
                         for (c in 2 * i..2 * i + 1) x[c] = short(x[c] / 32768f * duck + sum[i])
                     }
-                    out.write(x, n)
+                    out.write(x, n, at)
                 }
             }
         } finally { open.forEach { it.close() } }

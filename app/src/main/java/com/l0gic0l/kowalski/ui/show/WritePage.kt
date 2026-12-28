@@ -58,6 +58,7 @@ fun WritePage(session: Session, s: Show) {
     val place = rememberPlace(session.projector.takeIf { video != null })
     val done = s.player(seat.me)?.done == true
     Column(Modifier.fillMaxSize()) {
+    if (!keyboardUp) Crew(s, seat.me)
     Halves(Modifier.weight(1f), picture = {
         Picture(session.projector, Modifier.fillMaxWidth())
     }, controls = {

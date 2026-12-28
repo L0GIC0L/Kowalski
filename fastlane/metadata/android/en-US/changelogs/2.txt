@@ -1,6 +1,11 @@
-Longer clips, and voices together.
+Playing together goes by itself.
 
-- Clips of up to five minutes, also with 8 players
-- Two or more voices can speak at the same time: "Add a voice" on a line in the clip maker
-- Lines at the same time are read together, and go to different players
+- Booth: one line at a time. Record, hear yourself, go on
+- See live who records and who is done
+- The premiere starts by itself, less waiting before it
+- New rule "In turns": hear those before you
+- Slow or lost phones hold up nobody
+- Fixed: a recording could come out empty
+- Clips of up to five minutes
+- Several voices can speak at once
 - All phones of a show need this version

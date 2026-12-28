@@ -72,9 +72,10 @@ internal fun PageScaffold(
     bottomBar: (@Composable () -> Unit)? = null,
     floating: @Composable () -> Unit = {},
     clear: Boolean = false,
+    small: Boolean = false,
     content: @Composable (Modifier) -> Unit,
 ) {
-    val large = roomForLargeTitle()
+    val large = roomForLargeTitle() && !small
     val behaviour = if (large) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else TopAppBarDefaults.pinnedScrollBehavior()
     val shrink = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     LaunchedEffect(typing) {

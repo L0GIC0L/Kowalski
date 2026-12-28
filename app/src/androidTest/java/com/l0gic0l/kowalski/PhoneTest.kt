@@ -14,6 +14,7 @@ import com.l0gic0l.kowalski.data.Journal
 import com.l0gic0l.kowalski.data.Line
 import com.l0gic0l.kowalski.game.Ask
 import com.l0gic0l.kowalski.game.Phase
+import com.l0gic0l.kowalski.game.Rules
 import com.l0gic0l.kowalski.net.Files
 import com.l0gic0l.kowalski.net.Guest
 import com.l0gic0l.kowalski.net.Host
@@ -91,7 +92,10 @@ class PhoneTest {
 
     private suspend fun Session.idle(): Booth = withTimeout(180_000) { booth.first { it.doing != com.l0gic0l.kowalski.play.Doing.NOTHING }; booth.first { it.doing == com.l0gic0l.kowalski.play.Doing.NOTHING } }
 
-    /** Two phones in one: a host and a guest play a round, from the first cut to the finished dub. */
+    /**
+     * Two phones in one play two rounds, from the first cut to the finished dub. In the first both record at once. In the
+     * second they take turns, and the guest's connection breaks in between. Nobody taps anything after handing in.
+     */
     @Test fun aWholeShow() = runBlocking {
         val made = app.maker.make(Video("", "Test", "", null, 12.0), Raw(asset("whole.mp4")), 2_000, 8_000) {}
         assertTrue(made.lines.isNotEmpty())
@@ -101,14 +105,17 @@ class PhoneTest {
         lateinit var host: Host
         val hostBox = File(box, "host").apply { mkdirs() }
         val guestBox = File(box, "guest").apply { mkdirs() }
-        host = Host("Ada", "A", "host", hostBox, files = { n -> when (n) { Files.video(clip.footage) -> app.shelf.video(clip); Files.dub(host.show.value!!.round) -> File(hostBox, "$n.mp4"); else -> null } })
+        host = Host("Ada", "A", "host", hostBox, files = { n -> val round = host.show.value!!.round; when { n == Files.video(clip.footage) -> app.shelf.video(clip); n == Files.dub(round) -> File(hostBox, "$n.m4a"); n.startsWith("take-$round-") -> File(hostBox, n); else -> null } })
         host.open()
-        val guest = Guest("127.0.0.1", host.port, "Milo", "M", "guest")
+        val sockets = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
+        val guest = Guest("127.0.0.1", host.port, "Milo", "M", "guest", sockets = { java.net.Socket().also { sockets += it } })
         guest.open()
         try {
             withContext(Dispatchers.Main) {
                 val a = Session(app, host, app.shelf, app.maker, app.studio, app.prefs, hostBox)
                 val b = Session(app, guest, app.shelf, app.maker, app.studio, app.prefs, guestBox)
+                // Android lets one player of a phone be heard and pauses the other. Two phones would not do that to each other.
+                for (s in listOf(a, b)) s.projector.player.run { setAudioAttributes(audioAttributes, false) }
                 withTimeout(20_000) { host.show.first { it!!.players.size == 2 } }
                 host.ask(Ask.Pick(clip, false))
                 withTimeout(60_000) { host.show.first { s -> s!!.players.all { it.ready } } }
@@ -116,30 +123,57 @@ class PhoneTest {
                 withTimeout(10_000) { guest.show.first { it?.phase == Phase.RECORD } }
                 a.video.first { it != null }; b.video.first { it != null }
                 for (s in listOf(a, b)) {
-                    s.record()
+                    // Without a wait, as the news of the round and the first tap may come at the same moment.
+                    s.record(s.seat.show.value!!.linesOf(s.seat.me).single(), again = true)
                     val booth = s.idle()
                     assertNull(booth.trouble)
                     assertEquals(Journal.text().takeLast(2_500), 1, booth.recorded.size)
                 }
+                withTimeout(5_000) { host.show.first { s -> s!!.players.all { it.got == 1 } } }
                 a.drop(Pad.HORN)
                 a.listen()
                 assertNull(a.idle().trouble)
                 a.submit(); b.submit()
-                withTimeout(400_000) { host.show.first { it!!.phase == Phase.SCREEN || it.trouble != null } }.let { assertNull(it!!.trouble) }
-                val dub = withTimeout(120_000) { b.dub.first { it != null }!! }
-                withContext(Dispatchers.IO) { check(dub, 6_000); check(a.dub.value!!, 6_000) }
-                // Android lets one player of a phone be heard and pauses the other. Two phones would not do that to each other.
-                for (s in listOf(a, b)) s.projector.player.run { setAudioAttributes(audioAttributes, false) }
-                a.screen(true, 0)
-                kotlinx.coroutines.delay(3_500)
-                val how = listOf(a, b).joinToString { s -> s.projector.player.run { "state $playbackState, wanted $playWhenReady, held back $playbackSuppressionReason, at $currentPosition, $playerError" } }
-                assertTrue("both play: $how", a.projector.player.isPlaying && b.projector.player.isPlaying)
-                val apart = abs(a.projector.position - b.projector.position)
-                assertTrue("$apart ms apart", apart < 200)
+                premiere(a, b, host)
+
+                host.ask(Ask.Lobby)
+                host.ask(Ask.Set(Rules(turns = true)))
+                host.ask(Ask.Start(8, host.now()))
+                withTimeout(10_000) { guest.show.first { it?.phase == Phase.RECORD && it.round == 2 } }
+                for (n in 0..1) {
+                    val s = if (host.show.value!!.turn!!.id == host.me) a else b
+                    withTimeout(10_000) { s.seat.show.first { it!!.turn?.id == s.seat.me } }
+                    // The Wi-Fi is gone for a moment. The show goes on where it was.
+                    if (s === b) { sockets.forEach { it.close() } }
+                    s.record()
+                    val booth = s.idle()
+                    assertNull(Journal.text().takeLast(2_500), booth.trouble)
+                    assertEquals(1, booth.recorded.size)
+                    withTimeout(20_000) { host.show.first { it!!.players.all { p -> p.here } && it.turn?.id == s.seat.me } }
+                    s.submit()
+                    withTimeout(40_000) { host.show.first { it!!.player(s.seat.me)!!.done || it.phase != Phase.RECORD } }
+                }
+                premiere(a, b, host)
                 a.close(); b.close()
             }
-            assertEquals(dubs + 2, app.shelf.dubs.value.size)
+            withTimeout(30_000) { app.shelf.dubs.first { it.size == dubs + 4 } }
+            for (d in app.shelf.dubs.value.take(4)) check(app.shelf.video(d), 6_000)
         } finally { guest.close(); host.close() }
+    }
+
+    /** From the last voice to the points, all by itself. */
+    private suspend fun premiere(a: Session, b: Session, host: Host) {
+        val began = System.nanoTime()
+        withTimeout(120_000) { host.show.first { it!!.phase == Phase.SCREEN || it.trouble != null } }.let { assertNull(it!!.trouble) }
+        withTimeout(60_000) { host.show.first { it!!.cue != null } }
+        Journal.note("PhoneTest", "The curtain rose after ${(System.nanoTime() - began) / 1_000_000} ms")
+        kotlinx.coroutines.delay(4_000)
+        val how = listOf(a, b).joinToString { s -> s.projector.player.run { "state $playbackState, wanted $playWhenReady, held back $playbackSuppressionReason, at $currentPosition, $playerError" } }
+        assertTrue("both play: $how", a.projector.player.isPlaying && b.projector.player.isPlaying)
+        val apart = abs(a.projector.position - b.projector.position)
+        assertTrue("$apart ms apart", apart < 200)
+        withTimeout(30_000) { host.show.first { it!!.phase == Phase.RESULTS } }
+        withTimeout(30_000) { a.saved.first { it != null }; b.saved.first { it != null } }
     }
 
     /** A request is asked for, answered and put together while the screen is off, and the dub ends up in the gallery. */

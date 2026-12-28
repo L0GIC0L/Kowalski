@@ -16,13 +16,16 @@ Android 8.0 or later. Most phones take the `arm64-v8a` APK.
 ## A round
 
 1. **Clip.** Search YouTube, paste or share a link, or take a video of the phone. Choose up to five minutes of it.
-2. **Lobby.** The others find the show by themselves, scan the square code, or type seven letters. Each phone fetches the clip itself with yt-dlp. If YouTube refuses one, it takes the clip from the host.
-3. **Booth.** The words light up to read along. Record everything in one go or line by line, add effects and noises, listen, hand it in.
-4. **Premiere.** The host's phone mixes all voices into one dub, and it plays on all phones at the same moment. Cheers fly over it.
-5. **Votes and points.** Then the next round. The dub stays on every phone, to share or save.
+2. **Lobby.** The others find the show by themselves, scan the square code, or type seven letters. Each phone fetches the clip itself with yt-dlp. If YouTube is slow or refuses one, it takes the clip from the host.
+3. **Booth.** One line after the other: hear the original, record, hear yourself, go on. The words light up to read along. Effects and noises are there if you want them. A row at the top shows live who records, how far everybody is, and who is done.
+4. **Premiere.** With the last voice the host's phone mixes the dub. It starts by itself on all phones at the same moment, and cheers fly over it.
+5. **Votes and points.** Then the next clip, or the same one with new roles. The dub stays on every phone, to share or save.
+
+A phone that loses the connection comes back to where the show is. When the time is up, recordings are handed in by themselves, and the host can always go on without somebody.
 
 | Rule | Choices |
 | --- | --- |
+| Recording | All at once, or in turns: one after the other, hearing those who came before |
 | Casting | By role, relay (the clip is passed on), chaos (every line by chance) |
 | Script | Read along, rewrite the lines first, improvise |
 | Effects | 13 to choose from, a surprise at the premiere, or none |

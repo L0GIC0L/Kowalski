@@ -5,6 +5,7 @@ import java.io.Closeable
 import java.io.RandomAccessFile
 import java.io.BufferedInputStream
 import java.io.DataInputStream
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -79,6 +80,9 @@ object Wav {
             into.fill(0, count * channels, n * channels)
             left -= count
         }
+
+        /** Passes over [n] frames. */
+        fun skip(n: Int) { val count = minOf(n, left); var rest = count.toLong() * channels * 2; while (rest > 0) { val k = from.skip(rest); if (k <= 0) throw EOFException(); rest -= k }; left -= count }
 
         override fun close() = from.close()
     }

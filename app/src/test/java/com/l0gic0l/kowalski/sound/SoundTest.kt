@@ -97,6 +97,18 @@ class SoundTest {
         assertEquals(loud(voice(c, listOf(both[0]), say(300f)), 1200, 1800), loud(voice(c, both, say(300f)), 1200, 1800), 0.001f)
     }
 
+    @Test fun aPieceOfTheMixIsLikeTheWhole() {
+        val long = clip.copy(end = 20_000, lines = List(9) { Line(it, it * 2_000L + 500, it * 2_000L + 2_000) })
+        val take = ShortArray(samples(20_000)) { (6_000 * kotlin.math.sin(it * 0.05)).toInt().toShort() }
+        val g = file(Pcm(2, ShortArray(samples(20_000) * 2) { (it % 3_000).toShort() }))
+        fun mixed(part: LongRange?): ShortArray { val v = temp(); val o = temp(); Mixer.voice(long, long.lines, take, emptyMap(), emptyList(), 0, v, part); Mixer.mix(g, listOf(v), o, part); return Wav.read(o).data }
+        val whole = mixed(null)
+        val piece = mixed(8_000L..12_000L)
+        assertEquals(whole.size, piece.size)
+        assertEquals("silent elsewhere", 0, piece[samples(3_000) * 2].toInt())
+        assertEquals(loud(whole, 9_000, 11_500, 2), loud(piece, 9_000, 11_500, 2), 0.01f)
+    }
+
     /** What eight players of the longest clip hand in, mixed with less memory than a second of it would need for each. */
     @Test fun fiveMinutesOfEightPlayers() {
         val long = Clip("l", "L", end = Clip.LONGEST, lines = List(75) { Line(it, it * 4_000L + 100, it * 4_000L + 3_900) })

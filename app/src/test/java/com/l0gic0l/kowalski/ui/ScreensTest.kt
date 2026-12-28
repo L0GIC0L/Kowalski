@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import com.l0gic0l.kowalski.ui.components.ReadAlong
 import com.l0gic0l.kowalski.ui.components.Timeline
 import com.l0gic0l.kowalski.data.Script
@@ -212,13 +213,17 @@ class ScreensTest {
 
     @Test fun lobby() {
         fill()
-        val seat = play(room(Phase.LOBBY).copy(players = people.mapIndexed { i, p -> p.copy(part = if (i == 2) 0.6f else 1f) }, claims = mapOf(0 to "p1"), rules = Rules(minutes = 2)))
+        val seat = play(room(Phase.LOBBY, 0).copy(players = people.mapIndexed { i, p -> p.copy(part = if (i == 2) 0.6f else 1f) }, claims = mapOf(0 to "p1"), rules = Rules(minutes = 2)))
         shot("lobby")
         rule.onNodeWithText("Waiting for the clip on Juno").assertIsNotEnabled()
+        rule.onNodeWithText("Start without Juno").performClick()
+        assertTrue((seat.asked.last() as Ask.Start).without)
         seat.show.value = seat.show.value!!.copy(players = people)
         rule.waitForIdle()
         rule.onNodeWithText("Start the show").assertIsEnabled().performClick()
         assertTrue(seat.asked.any { it is Ask.Start })
+        rule.onNodeWithText("In turns").performScrollTo().performClick()
+        assertTrue((seat.asked.last { it is Ask.Set } as Ask.Set).rules.turns)
         rule.onNodeWithText("Rewrite").performScrollTo().performClick()
         shot("lobby-rules")
         assertEquals(ScriptMode.REWRITE, (seat.asked.last { it is Ask.Set } as Ask.Set).rules.script)
@@ -300,16 +305,43 @@ class ScreensTest {
         fill()
         val seat = play(room(Phase.RECORD).copy(until = 190_000))
         shot("booth")
-        rule.onNodeWithText("I carried it all the way from the beach!").performScrollTo().performClick()
-        shot("booth-line")
-        rule.mainClock.advanceTimeBy(500); shot("booth-line")
+        rule.onNodeWithText("Line 1 of 2").assertExists()
+        // There is no microphone here, so what it would have recorded is made up.
+        @Suppress("UNCHECKED_CAST") val state = com.l0gic0l.kowalski.play.Session::class.java.getDeclaredField("state").apply { isAccessible = true }.get(session) as kotlinx.coroutines.flow.MutableStateFlow<com.l0gic0l.kowalski.play.Booth>
+        state.value = state.value.copy(recorded = setOf(0))
+        shot("booth-one")
+        rule.onNodeWithText("Good, record line 2").assertIsDisplayed()
+        state.value = state.value.copy(recorded = setOf(0, 3))
+        shot("booth-all")
+        rule.onNodeWithText("Hand it in").assertIsDisplayed()
+        rule.onNodeWithContentDescription("The next line").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Line 2 of 2").assertExists()
+        rule.onNodeWithText("Noises, timing and more").performScrollTo()
         rule.onAllNodesWithText("Giant").onFirst().performClick()
         rule.waitForIdle()
         assertEquals(mapOf(3 to com.l0gic0l.kowalski.sound.Effect.GIANT), session!!.booth.value.effects)
+        rule.onNodeWithText("Noises, timing and more").performScrollTo().performClick()
+        rule.waitForIdle()
         rule.onNodeWithText("Boing").performScrollTo().performClick()
         shot("booth-pads")
         assertEquals(1, session!!.booth.value.drops.size)
         assertTrue(seat.asked.none { it is Ask.Done })
+    }
+
+    @Test fun `in turns, and what the others do`() {
+        fill()
+        val busy = people.mapIndexed { i, p -> when (i) { 0 -> p.copy(done = true, got = 2); 1 -> p.copy(busy = com.l0gic0l.kowalski.game.Busy.RECORDING, got = 1); else -> p } }
+        val seat = play(room(Phase.RECORD).copy(players = busy, rules = Rules(turns = true)), hosting = false)
+        shot("booth-mine")
+        rule.onNodeWithText("Done").assertExists()
+        seat.show.value = room(Phase.RECORD).copy(rules = Rules(turns = true))
+        shot("booth-turns")
+        rule.onNodeWithText("Ada records now").assertExists()
+        rule.onNodeWithText("You are next. You will hear what Ada said.").assertExists()
+        seat.show.value = room(Phase.RECORD).copy(players = busy.map { it.copy(done = it.id != "p2") })
+        shot("booth-done")
+        rule.onNodeWithText("Still at it: Juno").assertExists()
     }
 
     @Test fun `two speak at once`() {
@@ -335,7 +367,7 @@ class ScreensTest {
         fill()
         val seat = play(room(Phase.SCREEN), hosting = false)
         shot("premiere")
-        rule.onNodeWithText("The host starts the premiere.").assertExists()
+        rule.onNodeWithText("It begins once all have the dub.", substring = true).assertExists()
         rule.onNodeWithText("\uD83D\uDC4F").performClick()
         rule.waitForIdle()
         assertTrue(seat.asked.any { it is Ask.Cheer })
