@@ -9,6 +9,8 @@ adb logcat -c || true
 result=${PIPESTATUS[0]}
 adb logcat -d >$OUT/log.txt
 grep -E 'Kowalski|Session|Studio|Maker|Host|YouTube|Mic|Finder|TestRunner|AndroidRuntime' $OUT/log.txt | tail -n 150
+# What failed and why, last, where it is found at once.
+find app/build/outputs/androidTest-results -name '*.xml' -exec grep -hE -A 3 '<testcase|<failure' {} + | cut -c1-600
 cp -r app/build/reports/androidTests $OUT/ 2>/dev/null
 [ "$result" = 0 ] || exit "$result"
 

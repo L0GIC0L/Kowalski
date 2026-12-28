@@ -146,7 +146,8 @@ class PhoneTest {
         // YouTube turns the machines of GitHub away, so all that is asked for is that yt-dlp runs and asks it.
         val e = runCatching { app.youtube.look("https://www.youtube.com/watch?v=jNQXAC9IVRw") }
         e.getOrNull()?.let { assertEquals("Me at the zoo", it.title) }
-        // "[youtube]" is how yt-dlp begins what YouTube told it. When it does not start at all, that is missing.
-        assertTrue("${e.exceptionOrNull()?.cause}", e.isSuccess || "[youtube]" in e.exceptionOrNull()?.cause?.message.orEmpty())
+        // It has run when it gave an answer, even one without the video, or passed on what YouTube said ("[youtube] ...").
+        val trouble = e.exceptionOrNull()
+        assertTrue("$trouble, ${trouble?.cause}", trouble == null || "does not give out" in trouble.message.orEmpty() || "[youtube]" in trouble.cause?.message.orEmpty())
     }
 }

@@ -75,10 +75,7 @@ class YouTube(private val context: Context) {
     /** What is known of the video behind [link]. */
     suspend fun look(link: String): Video {
         prepare()
-        val j = answer(ask(link).addOption("-J").addOption("--ignore-no-formats-error"))
-        val seconds = j.words("duration")?.toDoubleOrNull() ?: throw Trouble("Live videos cannot be dubbed.")
-        if (seconds > LONGEST) throw Trouble("That video is longer than ${LONGEST / 60} minutes. Choose a shorter one.")
-        return Video(clean(link), j.words("title") ?: "Video", j.words("channel") ?: j.words("uploader").orEmpty(), j.words("thumbnail"), seconds)
+        return videoOf(answer(ask(link).addOption("-J").addOption("--ignore-no-formats-error")), link)
     }
 
     private suspend fun answer(request: YoutubeDLRequest): JsonObject {
@@ -172,6 +169,14 @@ class YouTube(private val context: Context) {
             "Unable to download" in error || "resolve" in error -> "Can't reach YouTube. Check your connection."
             "Failed to extract" in error || "report this issue" in error -> "YouTube gave no video. Try again, or update yt-dlp in Settings."
             else -> error.lines().lastOrNull { "ERROR" in it }?.substringAfter("ERROR:")?.trim()?.take(200)?.ifEmpty { null } ?: "YouTube gave no video. Updating yt-dlp in Settings may help."
+        }
+
+        internal fun videoOf(j: JsonObject, link: String): Video {
+            if (j.words("live_status") in setOf("is_live", "is_upcoming")) throw Trouble("Live videos cannot be dubbed.")
+            // When YouTube holds a video back, yt-dlp still answers, with little more than the address.
+            val seconds = j.words("duration")?.toDoubleOrNull() ?: throw Trouble("YouTube does not give out this video right now. Try another connection or try later.")
+            if (seconds > LONGEST) throw Trouble("That video is longer than ${LONGEST / 60} minutes. Choose a shorter one.")
+            return Video(clean(link), j.words("title") ?: "Video", j.words("channel") ?: j.words("uploader").orEmpty(), j.words("thumbnail"), seconds)
         }
 
         internal fun videosOf(j: JsonObject): List<Video> = j.arr("entries").mapNotNull { it as? JsonObject }.mapNotNull { e ->
