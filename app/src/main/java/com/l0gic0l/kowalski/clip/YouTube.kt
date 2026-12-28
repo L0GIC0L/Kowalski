@@ -170,6 +170,7 @@ class YouTube(private val context: Context) {
             "Private video" in error -> "That video is private."
             "unavailable" in error -> "That video is not available."
             "Unable to download" in error || "resolve" in error -> "Can't reach YouTube. Check your connection."
+            "Failed to extract" in error || "report this issue" in error -> "YouTube gave no video. Try again, or update yt-dlp in Settings."
             else -> error.lines().lastOrNull { "ERROR" in it }?.substringAfter("ERROR:")?.trim()?.take(200)?.ifEmpty { null } ?: "YouTube gave no video. Updating yt-dlp in Settings may help."
         }
 
