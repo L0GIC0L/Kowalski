@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings, and the scripts of all clips without their pictures, which are large and can be fetched again. For Android 11 and older. -->
+<full-backup-content>
+    <include domain="file" path="settings.json" /><include domain="file" path="backup.json" />
+</full-backup-content>

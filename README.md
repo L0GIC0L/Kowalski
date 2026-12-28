@@ -1,2 +1,76 @@
 # Kowalski
-Dub clips together over local Wi-Fi: a Material You party game for Android
+
+A party game for Android: everybody dubs the same clip together, each on their own phone. One phone hosts, up to 8 play, and it all
+runs over the local network. No server, no account, no ads, no tracking.
+
+<p align="center">
+  <img src="docs/stage.jpg" width="19%" alt="The stage: host a show, join one, or play alone">
+  <img src="docs/editor.jpg" width="19%" alt="The clip maker with a line open for editing">
+  <img src="docs/lobby.jpg" width="19%" alt="The lobby: the clip, who plays whom, and the players">
+  <img src="docs/booth.jpg" width="19%" alt="The recording booth: words to read, effects and noises">
+  <img src="docs/results.jpg" width="19%" alt="Points and awards">
+</p>
+
+Android 8.0 or later. Most phones take the `arm64-v8a` APK.
+
+## A round
+
+1. **Clip.** Search YouTube, paste or share a link, or take a video of the phone. Choose up to two minutes of it.
+2. **Lobby.** The others find the show by themselves, scan the square code, or type seven letters. Each phone fetches the clip itself with yt-dlp. If YouTube refuses one, it takes the clip from the host.
+3. **Booth.** The words light up to read along. Record everything in one go or line by line, add effects and noises, listen, hand it in.
+4. **Premiere.** The host's phone mixes all voices into one dub, and it plays on all phones at the same moment. Cheers fly over it.
+5. **Votes and points.** Then the next round. The dub stays on every phone, to share or save.
+
+| Rule | Choices |
+| --- | --- |
+| Casting | By role, relay (the clip is passed on), chaos (every line by chance) |
+| Script | Read along, rewrite the lines first, improvise |
+| Effects | 13 to choose from, a surprise at the premiere, or none |
+| Time | None, or 1 to 5 minutes |
+
+## Dub requests
+
+Nobody has to be there at the same time. Make a clip, tap "Ask others for their voices", and send the request:
+
+- **As a file**, in any messaging app. The others open it in Kowalski, record their voices, and send a file back.
+- **Over Wi-Fi.** While you offer it, the request shows up on the stage of the others, and their recordings come back by themselves.
+
+With the last voice the dub is put together. You can also finish it earlier; voices that are missing then keep their original sound.
+
+## The clip maker
+
+The script comes from YouTube's captions, or the phone writes it. Lines can be split, joined, moved, reworded and given to up to 8 voices, or left
+to the original voice. A clip can be shared as a preset: a small file with the script and the place in the video, and not the video itself.
+
+What becomes of the original voices is up to each clip: they are **cut out** while music and noises stay, **muted** under each line, or **kept low**.
+
+The **auto kit** (190 MB, fetched once when you want it) does the automatic part on the phone itself, with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx):
+it removes voices, writes English captions, and tells speakers apart. Without it, scripts come from YouTube only and lines are muted.
+
+## Good to know
+
+- All phones have to be on the same Wi-Fi or on one phone's hotspot. Some guest networks keep phones apart; a hotspot helps there.
+- Wear headphones to hear the clip while you record. Without them it plays silently, so that the microphone picks up your voice alone.
+- Bluetooth headphones are late. "Move every recording" in the settings makes up for it.
+- Downloads, the making of clips and open shows go on in the background and with the screen off. A notice shows how far they are.
+- Finished dubs are exported to Movies/Kowalski, or to a folder of your choice. That folder also gets a backup of your clips after every change: links, lines and timing. The videos are fetched from YouTube again when they are needed; only those from your phone are in the backup themselves.
+- What is said between the phones is not encrypted. Play on networks you trust.
+- Download and share only what you may.
+
+## Building
+
+```
+./gradlew assembleRelease -PdebugSigned
+./gradlew testDebugUnitTest lintDebug
+./gradlew connectedDebugAndroidTest   # needs a phone or an emulator
+```
+
+## Releasing
+
+Raise `versionName` and `versionCode` in `app/build.gradle.kts`, say what is new in `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`,
+and merge to main. GitHub Actions then tests, builds, signs and publishes the version. It needs the signing key as the secret `RELEASE_KEY`.
+
+## License
+
+GPL 3, as the app contains [youtubedl-android](https://github.com/yausername/youtubedl-android).
+The models of the auto kit are not part of the app and have licenses of their own.

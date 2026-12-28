@@ -1,0 +1,63 @@
+package com.l0gic0l.kowalski
+
+import android.app.Application
+import android.content.Context
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import com.l0gic0l.kowalski.clip.Kit
+import com.l0gic0l.kowalski.clip.Maker
+import com.l0gic0l.kowalski.clip.Studio
+import com.l0gic0l.kowalski.clip.YouTube
+import com.l0gic0l.kowalski.data.Journal
+import com.l0gic0l.kowalski.data.Keeper
+import com.l0gic0l.kowalski.data.Prefs
+import com.l0gic0l.kowalski.data.Shelf
+import com.l0gic0l.kowalski.net.Finder
+import com.l0gic0l.kowalski.post.Posts
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+
+/** Holds what there is one of in the app. */
+class KowalskiApp : Application(), SingletonImageLoader.Factory {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val client by lazy { OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build() }
+    val prefs by lazy { Prefs(File(filesDir, "settings.json")) }
+    val shelf by lazy { Shelf(File(filesDir, "clips"), File(filesDir, "dubs"), File(cacheDir, "guests").apply { mkdirs() }) }
+    val youtube by lazy { YouTube(this) { client } }
+    val kit by lazy { Kit(this, { client }, scope) }
+    val studio by lazy { Studio(this) }
+    val maker by lazy { Maker(shelf, youtube, kit, studio, prefs, File(cacheDir, "scratch")) }
+    val finder by lazy { Finder(this) }
+    /** Finds requests that others offer in this network. */
+    val nearby by lazy { Finder(this, Finder.REQUESTS) }
+    val posts by lazy { Posts(File(filesDir, "posts").apply { mkdirs() }, shelf, maker, studio, File(cacheDir, "scratch")) }
+    val keeper by lazy { Keeper(this, shelf, prefs, scope) }
+    val backstage by lazy { Backstage(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        Journal.open(File(filesDir, "log"))
+    }
+
+    private var awake = false
+    /** What has time until somebody sees the app: getting yt-dlp ready, and looking after the backup. */
+    fun wake() {
+        if (awake) return
+        awake = true
+        keeper.start()
+        scope.launch { youtube.warm() }
+    }
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context).components { add(OkHttpNetworkFetcherFactory(callFactory = { client })) }.crossfade(true).build()
+
+    companion object { fun of(context: Context) = context.applicationContext as KowalskiApp }
+}
