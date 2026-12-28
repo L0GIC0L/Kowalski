@@ -52,7 +52,7 @@ it removes voices, writes English captions, and tells speakers apart. Without it
 
 ## Good to know
 
-- All phones have to be on the same Wi-Fi or on one phone's hotspot. Some guest networks keep phones apart; a hotspot helps there.
+- All phones have to be on the same Wi-Fi or on one phone's hotspot. A VPN can keep phones apart too, so turn it off if they do not find each other. Some guest networks keep phones apart; a hotspot helps there.
 - Wear headphones to hear the clip while you record. Without them it plays silently, so that the microphone picks up your voice alone.
 - Bluetooth headphones are late. "Move every recording" in the settings makes up for it.
 - Downloads, the making of clips and open shows go on in the background and with the screen off. A notice shows how far they are.

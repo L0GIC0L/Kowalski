@@ -137,6 +137,10 @@ class Finder(private val context: Context, /** Shows and requests are looked for
         return all.firstOrNull { net.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }?.socketFactory?.createSocket() ?: Socket()
     }
 
+    /** Whether a VPN is on. Many of them keep this phone from others in the same Wi-Fi. */
+    @Suppress("DEPRECATION")
+    fun hidden(): Boolean = context.getSystemService(ConnectivityManager::class.java).let { net -> net.allNetworks.any { net.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true } }
+
     companion object {
         const val SHOWS = "_kowalski._tcp."
         const val REQUESTS = "_kowalskipost._tcp."

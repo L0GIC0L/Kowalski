@@ -43,6 +43,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -356,6 +359,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** The code by which others get in, while this phone hosts. */
     private val roomCode = MutableStateFlow<String?>(null)
     val code: StateFlow<String?> = roomCode.asStateFlow()
+    /** A VPN is on, which is the first thing to look at when phones do not find each other. Looked up while somebody watches. */
+    val vpn: Flow<Boolean> = flow { while (true) { emit(app.finder.hidden()); delay(3_000) } }.distinctUntilChanged().flowOn(Dispatchers.IO)
     /** This phone hosts for others, but is in no network where they could reach it. */
     private val apart = MutableStateFlow(false)
     val unreachable: StateFlow<Boolean> = apart.asStateFlow()

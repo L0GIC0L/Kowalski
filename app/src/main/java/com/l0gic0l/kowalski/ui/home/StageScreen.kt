@@ -57,6 +57,7 @@ fun StageScreen(model: AppModel, onClips: () -> Unit, onRequest: (Request) -> Un
     val dubs by model.shelf.dubs.collectAsStateWithLifecycle()
     val clips by model.shelf.clips.collectAsStateWithLifecycle()
     val rooms by model.app.finder.found.collectAsStateWithLifecycle()
+    val vpn by model.vpn.collectAsStateWithLifecycle(false)
     var profile by rememberSaveable { mutableStateOf(false) }
     var code by rememberSaveable { mutableStateOf(false) }
     LifecycleStartEffect(model) { model.app.finder.look(model.app.scope); model.app.nearby.look(model.app.scope); onStopOrDispose { model.app.finder.rest(); model.app.nearby.rest() } }
@@ -76,6 +77,7 @@ fun StageScreen(model: AppModel, onClips: () -> Unit, onRequest: (Request) -> Un
                     LoadingIndicator(Modifier.size(40.dp))
                     Text("Looking for shows on this network. All phones have to be on the same Wi-Fi or hotspot.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (vpn) TroubleCard("A VPN is on. If you cannot find or join a show, turn it off.")
                 Stack(rooms) { r, shape ->
                     Surface(onClick = { model.join(r.address, r.port) }, shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Icon(Icons.Rounded.MeetingRoom, null, tint = MaterialTheme.colorScheme.primary); Text(r.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium); Icon(Icons.AutoMirrored.Rounded.ArrowForward, null) }

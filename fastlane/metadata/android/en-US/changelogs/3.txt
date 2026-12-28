@@ -3,5 +3,6 @@ Joining a show is more dependable.
 - A phone set up from another one's backup is no longer turned away
 - Shows are looked for again when the first try gets no answer
 - The right network is used with a hotspot, and with mobile data on
+- A warning when a VPN is on, as it can keep phones apart
 - While joining, the app says what is wrong instead of only knocking
 - The host is told when nobody can reach the phone

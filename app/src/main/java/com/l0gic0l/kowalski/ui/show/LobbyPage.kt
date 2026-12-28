@@ -59,6 +59,7 @@ private val MINUTES = listOf(0, 1, 2, 3, 5)
 fun LobbyPage(model: AppModel, session: Session, s: Show, onNewClip: () -> Unit) {
     val seat = session.seat
     val code by model.code.collectAsStateWithLifecycle()
+    val vpn by model.vpn.collectAsStateWithLifecycle(false)
     val unreachable by model.unreachable.collectAsStateWithLifecycle()
     // After a round the host comes here to pick the next clip, so that is what opens.
     var choosing by rememberSaveable { mutableStateOf(seat.hosting && s.round > 0) }
@@ -71,6 +72,7 @@ fun LobbyPage(model: AppModel, session: Session, s: Show, onNewClip: () -> Unit)
     Column {
         PageColumns(Modifier.weight(1f), {
             code?.let { CodeCard(it) }
+            if (seat.hosting && code != null && s.players.size == 1 && vpn) TroubleCard("A VPN is on. If the others cannot join, turn it off on this phone.")
             if (unreachable) TroubleCard("Nobody can join yet: this phone is in no Wi-Fi. Connect to one, or open a hotspot and let the others join that.")
             ClipChoice(model, session, s) { if (clips.isEmpty()) onNewClip() else choosing = true }
             if (s.clip != null && s.rules.casting == Casting.ROLES && s.players.size > 1) Roles(session, s)
