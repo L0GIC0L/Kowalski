@@ -79,6 +79,12 @@ class ScriptTest {
         assertNull(YouTube.linkIn("https://example.com/watch?v=dQw4w9WgXcQ"))
     }
 
+    @Test fun whatYtDlpSaysToItsMakersStaysAway() {
+        val said = YouTube.reason("ERROR: [youtube] jNQXAC9IVRw: Failed to extract any player response; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template.")
+        assertEquals("YouTube gave an answer that the app does not understand. Try again later, or look for an update in Settings.", said)
+        assertEquals("That video is private.", YouTube.reason("ERROR: [youtube] jNQXAC9IVRw: Private video. Sign up"))
+    }
+
     @Test fun piecesOfWordsAreJoined() {
         val (w, t) = Kit.joined(arrayOf(" Hel", "lo", ",", " you", "<unk>"), floatArrayOf(0.1f, 0.2f, 0.3f, 1f, 1.2f), 1000)
         assertEquals(listOf("Hello,", "you"), w)
