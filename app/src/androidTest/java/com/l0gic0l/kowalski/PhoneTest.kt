@@ -149,7 +149,7 @@ class PhoneTest {
                     val booth = s.idle()
                     assertNull(Journal.text().takeLast(2_500), booth.trouble)
                     assertEquals(1, booth.recorded.size)
-                    withTimeout(20_000) { host.show.first { it!!.players.all { p -> p.here } && it.turn?.id == s.seat.me } }
+                    withTimeout(20_000) { host.show.first { it!!.players.none { p -> p.lost } && it.turn?.id == s.seat.me } }
                     s.submit()
                     withTimeout(40_000) { host.show.first { it!!.player(s.seat.me)!!.done || it.phase != Phase.RECORD } }
                 }

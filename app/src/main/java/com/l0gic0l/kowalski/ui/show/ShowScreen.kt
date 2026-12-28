@@ -134,6 +134,7 @@ internal fun statusOf(s: Show, p: Player): String {
     val lines = s.linesOf(p.id).size
     return when {
         !p.here -> "Away"
+        p.lost -> "Reconnecting"
         lines == 0 -> "Watches"
         p.done -> "Done"
         s.phase == Phase.WRITE -> "Writing"
@@ -155,7 +156,7 @@ fun Crew(s: Show, me: String) {
             val live = p.busy == Busy.RECORDING && !p.done && p.here && s.phase == Phase.RECORD
             Column(Modifier.widthIn(min = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box {
-                    Face(p.face, p.seat, 44.dp, part = if (s.phase == Phase.RECORD && !p.done && lines > 0) p.got / lines.toFloat() else null, active = live, faded = !p.here || lines == 0)
+                    Face(p.face, p.seat, 44.dp, part = if (s.phase == Phase.RECORD && !p.done && lines > 0) p.got / lines.toFloat() else null, active = live, faded = !p.here || p.lost || lines == 0)
                     if (p.done) Icon(Icons.Rounded.CheckCircle, null, Modifier.align(Alignment.BottomEnd).background(MaterialTheme.colorScheme.surface, CircleShape).size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     if (live) Icon(Icons.Rounded.Mic, null, Modifier.align(Alignment.BottomEnd).background(MaterialTheme.colorScheme.error, CircleShape).padding(2.dp).size(14.dp), tint = MaterialTheme.colorScheme.onError)
                 }

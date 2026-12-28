@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -30,7 +31,7 @@ import kotlinx.coroutines.runInterruptible
  * Runs a show. It keeps the true state, tells every phone about each change, and hands files round.
  * [files] finds what guests may fetch, by its name on the way; [box] is where their takes go.
  */
-class Host(name: String, face: String, key: String, private val box: File, private val files: (String) -> File?, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }, private val io: CoroutineDispatcher = Dispatchers.IO) : Seat {
+class Host(name: String, face: String, key: String, private val box: File, private val files: (String) -> File?, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }, private val patience: Long = PATIENCE, private val io: CoroutineDispatcher = Dispatchers.IO) : Seat {
     private class Guest(val id: String, val wire: Wire) {
         /** Written by a thread of its own, so that one slow phone holds up nobody. */
         val out = LinkedBlockingQueue<Msg>()
@@ -105,19 +106,27 @@ class Host(name: String, face: String, key: String, private val box: File, priva
         if (!allowed) return no(if (state.value!!.locked) "The host has locked the room." else "The room is full.")
         val token = tokens.entries.firstOrNull { it.value == id }?.key ?: UUID.randomUUID().toString().also { tokens[it] = id }
         val writer = scope.launch { try { runInterruptible { while (true) wire.send(guest.out.take()) } } catch (e: IOException) { wire.close() } }
+        var bye = false
         try {
             guest.out += Msg.Welcome(id, token)
             tellAll()
             while (true) when (val m = wire.read() ?: break) {
                 is Msg.Ping -> guest.out += Msg.Pong(m.sent, now())
                 is Msg.Asked -> take(id, m.ask)
-                Msg.Bye -> break
+                Msg.Bye -> { bye = true; break }
                 else -> Unit
             }
         } finally {
             writer.cancel()
             // They may have come back already on another connection.
-            if (guests.remove(id, guest)) change { Referee.leave(it, id, now()) }
+            if (guests.remove(id, guest)) {
+                if (bye) change { Referee.leave(it, id, now()) }
+                else {
+                    // The Wi-Fi of a phone is gone for a moment now and then. Going on at once would cost them their voice.
+                    change { Referee.lose(it, id) }
+                    scope.launch { delay(patience); change { s -> if (s.player(id)?.lost == true && !guests.containsKey(id)) Referee.leave(s, id, now()) else s } }
+                }
+            }
         }
     }
 
@@ -162,5 +171,7 @@ class Host(name: String, face: String, key: String, private val box: File, priva
     companion object {
         /** A guest says something every few seconds; after this long without a word they are gone. */
         const val QUIET = 12_000
+        /** How long the place of somebody whose connection broke is kept, in ms. */
+        const val PATIENCE = 20_000L
     }
 }

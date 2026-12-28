@@ -18,7 +18,7 @@ object Referee {
     fun join(s: Show, id: String, name: String, face: String): Show {
         val known = s.player(id)
         val tidy = name.trim().take(20).ifEmpty { "Player" }
-        if (known != null) return s.copy(players = s.players.map { if (it.id == id) it.copy(name = tidy, face = face.take(16), here = true) else it })
+        if (known != null) return s.copy(players = s.players.map { if (it.id == id) it.copy(name = tidy, face = face.take(16), here = true, lost = false) else it })
         if (!room(s, id)) return s
         val seat = (0 until Show.MOST_PLAYERS).first { n -> s.players.none { it.seat == n } }
         return s.copy(players = s.players + Player(id, tidy, face.take(16), seat))
@@ -26,9 +26,13 @@ object Referee {
 
     fun room(s: Show, id: String): Boolean = s.player(id) != null || !s.locked && s.players.size < Show.MOST_PLAYERS
 
+    /** The connection of [id] broke. Their place is kept, and they are waited for. */
+    fun lose(s: Show, id: String): Show = s.copy(players = s.players.map { if (it.id == id) it.copy(lost = true, busy = Busy.NOTHING) else it })
+
+    /** The show without [id], who does not come back. */
     fun leave(s: Show, id: String, now: Long): Show {
         // Between two rounds nobody misses them. During one their lines stay theirs, in case they come back.
-        val left = if (s.phase == Phase.LOBBY || s.phase == Phase.RESULTS) s.copy(players = s.players.filter { it.id != id }, claims = s.claims.filterValues { it != id }) else s.copy(players = s.players.map { if (it.id == id) it.copy(here = false) else it })
+        val left = if (s.phase == Phase.LOBBY || s.phase == Phase.RESULTS) s.copy(players = s.players.filter { it.id != id }, claims = s.claims.filterValues { it != id }) else s.copy(players = s.players.map { if (it.id == id) it.copy(here = false, lost = false) else it })
         return timed(s, onward(left, now), now)
     }
 

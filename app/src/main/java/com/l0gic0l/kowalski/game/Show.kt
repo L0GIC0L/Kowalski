@@ -42,6 +42,7 @@ data class Player(
     /** Done with what this phase asks of them. */ val done: Boolean = false,
     /** What they do in the booth, and how many of their lines they have. */ val busy: Busy = Busy.NOTHING, val got: Int = 0,
     /** Has the finished dub and can watch it. */ val seated: Boolean = false,
+    /** Their connection broke a moment ago, and they are expected back. */ val lost: Boolean = false,
     val points: Int = 0, val gained: Int = 0, val timing: Int = 0,
 ) { val ready: Boolean get() = part >= 1f }
 

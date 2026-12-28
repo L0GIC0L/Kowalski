@@ -431,7 +431,12 @@ class Session(
             val wav = File(box, "mine.wav")
             withContext(Dispatchers.Default) { voice(show, surprise = true, wav) }
             patiently { seat.put(Files.take(show.round, seat.me), wav) }
-            seat.ask(Ask.Done(true, state.value.timing))
+            // Said again if it was lost on the way, as the others wait for it.
+            repeat(5) {
+                seat.ask(Ask.Done(true, state.value.timing))
+                if (withTimeoutOrNull(4_000) { seat.show.first { s -> s?.phase != Phase.RECORD || s.round != show.round || s.player(seat.me)?.done == true } } != null) return@run
+            }
+            throw Trouble("The host does not answer. Hand it in once more.")
         }
     }
 

@@ -16,6 +16,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -29,7 +30,7 @@ class RoomTest {
     private val all = ArrayList<Seat>()
     private val clip = Clip("c1", "Clip", end = 20_000, lines = List(8) { Line(it, it * 2000L, it * 2000L + 1500, "words", it % 2) })
 
-    private fun host(): Host = Host("Skipper", "x", "host-key", folder.newFolder(), { n -> File(folder.root, n) }).also { it.open(); all += it }
+    private fun host(patience: Long = 20_000): Host = Host("Skipper", "x", "host-key", folder.newFolder(), { n -> File(folder.root, n) }, patience = patience).also { it.open(); all += it }
     private fun guest(h: Host, n: Int, clock: () -> Long = { System.nanoTime() / 1_000_000 }, sockets: () -> Socket = { Socket() }) = Guest("127.0.0.1", h.port, "G$n", "y", "key-$n", sockets, clock).also { it.open(); all += it }
     private fun Seat.until(what: (Show) -> Boolean): Show = runBlocking { withTimeout(10_000) { show.first { it != null && what(it) }!! } }
 
@@ -96,11 +97,33 @@ class RoomTest {
         h.ask(Ask.Start(1, 0))
         val mine = g.until { it.phase == Phase.RECORD }.linesOf(g.me)
         last!!.close()
-        h.until { !it.player(g.me)!!.here }
-        h.until { it.player(g.me)!!.here }
+        h.until { it.player(g.me)!!.lost }
+        h.until { !it.player(g.me)!!.lost }
         assertEquals("with the same lines", mine, g.until { it.player(g.me)!!.here }.linesOf(g.me))
         // The host knows a moment before the guest does.
         runBlocking { withTimeout(5_000) { g.trouble.first { it == null } } }
+    }
+
+    /** The voice of the last one is not dropped just because their Wi-Fi was gone for a second. */
+    @Test fun aBrokenConnectionEndsNoRound() {
+        val h = host(patience = 1_500)
+        var last: Socket? = null
+        var gone = false
+        val g = guest(h, 1, sockets = { if (gone) throw IOException("no Wi-Fi"); Socket().also { last = it } })
+        h.until { it.players.size == 2 }
+        h.ask(Ask.Pick(clip, false))
+        for (s in all) { s.until { it.clip != null }; s.ask(Ask.Part(clip.footage, 1f)) }
+        h.until { s -> s.players.all { it.ready } }
+        h.ask(Ask.Start(1, 0))
+        h.ask(Ask.Done(true))
+        gone = true; last!!.close()
+        h.until { it.player(g.me)!!.lost }
+        assertEquals("still waited for", Phase.RECORD, h.show.value!!.phase)
+        gone = false
+        h.until { !it.player(g.me)!!.lost }
+        assertEquals(Phase.RECORD, h.show.value!!.phase)
+        gone = true; last!!.close()
+        assertFalse("but not for ever", h.until { it.phase == Phase.MIX }.player(g.me)!!.here)
     }
 
     @Test fun kickedMeansOut() {
