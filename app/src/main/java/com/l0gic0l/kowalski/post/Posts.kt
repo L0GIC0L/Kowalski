@@ -108,7 +108,7 @@ class Posts(private val at: File, private val shelf: Shelf, private val maker: M
         val r = request(a.request) ?: throw Trouble("That recording belongs to a request that is not on this phone.")
         if (!r.mine) throw Trouble("That recording goes to ${r.from.ifEmpty { "whoever asked" }}.")
         val wav = File(box, TAKE)
-        try { Wav.read(wav) } catch (e: IOException) { throw Trouble("The recording in that file is damaged.", e) }
+        try { Wav.Reader(wav).use { if (it.channels != 1) throw IOException("Two channels") } } catch (e: IOException) { throw Trouble("The recording in that file is damaged.", e) }
         return answer(r.id, a, wav)
     }
 
@@ -136,12 +136,13 @@ class Posts(private val at: File, private val shelf: Shelf, private val maker: M
         val video = video(r).takeIf { it.exists() } ?: maker.footage(r.clip) { tell(it * 0.5f) }
         scratch.mkdirs()
         val wav = File(scratch, "post-${idOf(id)}.wav")
+        val ground = File(scratch, "post-${idOf(id)}-ground.wav")
         val to = File(scratch, "post-${idOf(id)}.mp4")
         val poster = File(scratch, "post-${idOf(id)}.jpg")
         try {
             runInterruptible(Dispatchers.IO) {
-                val ground = Mixer.ground(clip, Decoder.read(video, clip.length), bed(r).takeIf { it.exists() }?.let { Decoder.read(it, clip.length) })
-                Wav.write(wav, Mixer.mix(ground, r.answers.asSequence().map { Wav.read(take(r, it)).data }))
+                Decoder.ground(clip, video, bed(r).takeIf { it.exists() }, ground)
+                Mixer.mix(ground, r.answers.map { take(r, it) }, wav)
             }
             studio.join(video, wav, to) { tell(0.6f + it * 0.4f) }
             runCatching { studio.poster(to, clip.length, poster) }
@@ -149,7 +150,7 @@ class Posts(private val at: File, private val shelf: Shelf, private val maker: M
             withContext(Dispatchers.IO) { shelf.add(dub, to, poster) }
             change(id) { copy(dub = dub.id) }
             dub
-        } finally { wav.delete(); to.delete(); poster.delete() }
+        } finally { wav.delete(); ground.delete(); to.delete(); poster.delete() }
     }
 
     companion object {

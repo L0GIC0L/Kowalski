@@ -175,7 +175,7 @@ private fun Trimmer(model: AppModel, raw: com.l0gic0l.kowalski.clip.Raw, length:
             RangeSlider(from.toFloat()..to.toFloat(), { r -> playing = false; val first = r.start.toLong() != from; choose(r.start.toLong(), r.endInclusive.toLong(), first); projector.seek(if (first) from else to) }, valueRange = 0f..length.toFloat().coerceAtLeast(1f))
             Nudges("Start", { playing = false; choose(from + it, to, true); projector.seek(from) }) { choose(place.longValue, to, true) }
             Nudges("End", { playing = false; choose(from, to + it, false); projector.seek(to) }) { choose(from, place.longValue, false) }
-            Text("Clips of 15 to 60 seconds work best. The most is two minutes.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Clips of 15 to 60 seconds work best. The most is five minutes.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         KitCard(model)
         Button({ playing = false; model.make(from, to, onDone) }, enabled = to - from >= 1_000, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Icon(Icons.Rounded.ContentCut, null); Spacer(Modifier.width(8.dp)); Text("Make the clip") }

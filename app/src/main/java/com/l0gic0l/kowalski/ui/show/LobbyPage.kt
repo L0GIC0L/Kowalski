@@ -40,6 +40,11 @@ import com.l0gic0l.kowalski.ui.motion.*
 import com.l0gic0l.kowalski.ui.theme.*
 import androidx.compose.foundation.layout.Arrangement
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -54,7 +59,12 @@ private val MINUTES = listOf(0, 1, 2, 3, 5)
 fun LobbyPage(model: AppModel, session: Session, s: Show, onNewClip: () -> Unit) {
     val seat = session.seat
     val code by model.code.collectAsStateWithLifecycle()
-    var choosing by rememberSaveable { mutableStateOf(false) }
+    // After a round the host comes here to pick the next clip, so that is what opens.
+    var choosing by rememberSaveable { mutableStateOf(seat.hosting && s.round > 0) }
+    // Asked while there is time, and not when the others are recording already.
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(s.clip != null) { if (s.clip != null && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) ask.launch(Manifest.permission.RECORD_AUDIO) }
     val clips by model.shelf.clips.collectAsStateWithLifecycle()
     val alone = seat.hosting && code == null && s.players.size == 1
     Column {
@@ -66,11 +76,11 @@ fun LobbyPage(model: AppModel, session: Session, s: Show, onNewClip: () -> Unit)
             if (!alone) Players(session, s)
             if (seat.hosting) RulesCard(s, alone) { seat.ask(Ask.Set(it)) } else Panel {
                 Text("Rules of this round", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                for ((a, b) in listOf(s.rules.casting.label to s.rules.casting.about, s.rules.script.label to s.rules.script.about, "Effects: ${s.rules.effects.label}" to s.rules.effects.about)) Column { Text(a, style = MaterialTheme.typography.titleSmall); Text(b, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                for ((a, b) in listOf(s.rules.casting.label to s.rules.casting.about, s.rules.script.label to s.rules.script.about, "Effects: ${s.rules.effects.label}" to s.rules.effects.about, if (s.rules.turns) "In turns" to "One after the other, and you hear who came before you" else "All at once" to "Nobody hears the others before the premiere")) Column { Text(a, style = MaterialTheme.typography.titleSmall); Text(b, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         })
         Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-            Box(Modifier.fillMaxWidth().windowInsetsPadding(bottomInsets).padding(16.dp), contentAlignment = Alignment.Center) {
+            Column(Modifier.fillMaxWidth().windowInsetsPadding(bottomInsets).padding(16.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
                 val missing = s.present.filter { !it.ready }
                 val words = when {
                     s.clip == null -> if (seat.hosting) "Pick a clip first" else "The host picks a clip"
@@ -80,7 +90,8 @@ fun LobbyPage(model: AppModel, session: Session, s: Show, onNewClip: () -> Unit)
                     else -> "Start the show"
                 }
                 if (seat.hosting) Button({ seat.ask(Ask.Start(kotlin.random.Random.nextLong(), seat.now())) }, enabled = Referee.canStart(s), shapes = ButtonDefaults.shapes(), modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 56.dp)) { Fitting(words, style = MaterialTheme.typography.titleMedium) }
-                else Text(words, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                if (seat.hosting && missing.isNotEmpty() && Referee.canStartWithout(s)) TextButton({ seat.ask(Ask.Start(kotlin.random.Random.nextLong(), seat.now(), without = true)) }) { Text("Start without ${missing.joinToString { it.name }}") }
+                if (!seat.hosting) Text(words, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             }
         }
     }
@@ -182,6 +193,7 @@ private fun RulesCard(s: Show, alone: Boolean, set: (Rules) -> Unit) = Panel {
     }
     Text("Rules", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     if (!alone) pick("Casting", Casting.entries, r.casting, { it.label }, r.casting.about) { set(r.copy(casting = it)) }
+    if (!alone) pick("Recording", listOf(false, true), r.turns, { if (it) "In turns" else "All at once" }, if (r.turns) "One after the other, and you hear who came before you" else "Nobody waits, and nobody hears the others before the premiere") { set(r.copy(turns = it)) }
     pick("Script", ScriptMode.entries, r.script, { it.label }, r.script.about) { set(r.copy(script = it)) }
     pick("Voice effects", EffectMode.entries, r.effects, { it.label }, r.effects.about) { set(r.copy(effects = it)) }
     if (!alone) pick("Time to record", MINUTES, r.minutes, { if (it == 0) "Any" else "$it min" }, null) { set(r.copy(minutes = it)) }

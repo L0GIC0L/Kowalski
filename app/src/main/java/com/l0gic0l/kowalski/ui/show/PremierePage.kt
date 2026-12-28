@@ -83,10 +83,12 @@ fun PremierePage(model: AppModel, session: Session, s: Show) {
     }, controls = {
         b.trouble?.let { TroubleCard(it) }
         val on = s.cue?.on == true
+        val late = s.present.filter { !it.seated }
+        if (s.phase == Phase.SCREEN && s.cue == null) Text(if (late.isEmpty()) "Curtain up!" else "It begins once all have the dub. Waiting for ${late.joinToString { if (it.id == seat.me) "you" else it.name }}.", style = MaterialTheme.typography.titleMedium)
         if (seat.hosting) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button({ session.screen(!on || session.projector.ended) }, enabled = dub != null, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Icon(if (on) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(8.dp)); Fitting(if (on) "Pause" else if (s.cue == null) "Play on all phones" else "Play") }
+            Button({ session.screen(!on || session.projector.ended) }, enabled = dub != null, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Icon(if (on) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(8.dp)); Fitting(if (on) "Pause" else if (s.cue == null) "Begin now" else "Play") }
             FilledTonalIconButton({ session.screen(true, 0) }, enabled = dub != null, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Replay, "From the start") }
-        } else if (s.phase == Phase.SCREEN && s.cue == null) Text("The host starts the premiere.", style = MaterialTheme.typography.titleMedium)
+        } 
         when (s.phase) {
             Phase.SCREEN -> {
                 val tick = rememberTick()
@@ -94,7 +96,9 @@ fun PremierePage(model: AppModel, session: Session, s: Show) {
                     for (e in CHEERS) FilledTonalIconButton({
                         tick(); fly(e)
                         val t = place.longValue
-                        seat.ask(Ask.Cheer(e, clip.parts.lastOrNull { t in it.from..it.to + 1_500 }?.let { s.cast[it.id] }))
+                        val last = clip.parts.lastOrNull { t in it.from..it.to + 1_500 }
+                        // While two speak, chance decides whom it is for.
+                        seat.ask(Ask.Cheer(e, clip.parts.filter { it === last || last != null && it.meets(last) && t in it.from..it.to }.randomOrNull()?.let { s.cast[it.id] }))
                     }, modifier = Modifier.size(52.dp), shapes = IconButtonDefaults.shapes()) { Text(e, fontSize = 24.sp) }
                 }
                 Text("A cheer goes to whoever is speaking.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -128,20 +132,23 @@ private fun Votes(session: Session, s: Show) {
 
 @Composable
 private fun Results(model: AppModel, session: Session, s: Show) {
-    val dubs by model.shelf.dubs.collectAsStateWithLifecycle()
-    val mine = dubs.firstOrNull { it.id.startsWith("${s.clip?.footage}-") }
+    val mine by session.saved.collectAsStateWithLifecycle()
+    // First, so that the next round is one tap away.
+    if (session.seat.hosting) {
+        Button({ session.seat.ask(Ask.Lobby) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Next clip") }
+        OutlinedButton({ session.seat.ask(Ask.Again(Random.nextLong(), session.seat.now())) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text(if (s.players.size > 1) "Same clip, new roles" else "Same clip again") }
+    } else Text("The host opens the next round.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (s.players.size > 1) {
         Stack(s.players.sortedByDescending { it.points }) { p, shape ->
             Surface(Modifier.fillMaxWidth(), shape = shape, color = MaterialTheme.colorScheme.surfaceContainer) { Box(Modifier.padding(14.dp)) { PersonRow(p) { Text("+${p.gained}", color = MaterialTheme.colorScheme.onSurfaceVariant); RollingText("${p.points}", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)) } } }
         }
         for ((title, who) in Referee.awards(s)) Row(Modifier.padding(horizontal = 8.dp)) { Text(title, Modifier.weight(1f)); Text(s.player(who)?.name.orEmpty(), fontWeight = FontWeight.Bold) }
     }
-    if (mine != null) Panel {
+    mine?.let { mine -> Panel {
         Text("The dub is on your shelf", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton({ model.shareDub(mine) }, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Share") }
             if (Build.VERSION.SDK_INT >= 29) FilledTonalButton({ model.saveDub(mine) }, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Gallery") }
         }
-    }
-    if (session.seat.hosting) Button({ session.seat.ask(Ask.Lobby) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Next round") } else Text("The host opens the next round.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } }
 }

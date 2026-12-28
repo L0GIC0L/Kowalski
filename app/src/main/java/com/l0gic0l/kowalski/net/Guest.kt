@@ -7,7 +7,7 @@ import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.LinkedBlockingDeque
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,9 +37,11 @@ class Guest(private val address: String, private val port: Int, private val name
     override val cheers: SharedFlow<String> = flying
 
     private val scope = CoroutineScope(SupervisorJob() + io)
-    private val out = LinkedBlockingQueue<Msg>()
+    private val out = LinkedBlockingDeque<Msg>()
     @Volatile private var wire: Wire? = null
     @Volatile private var token: String? = null
+    @Volatile private var part: Ask.Part? = null
+    @Volatile private var seated: Ask.Seated? = null
 
     /** How far the host's clock is ahead of this one, by the quickest answers so far. */
     @Volatile private var ahead = 0L
@@ -73,14 +75,18 @@ class Guest(private val address: String, private val port: Int, private val name
         w.socket.soTimeout = Host.QUIET
         wire = w
         // What was asked for on a connection that broke may be out of date, but for what is only ever said once.
-        val writer = Thread { try { while (true) w.send(out.take()) } catch (e: InterruptedException) { } catch (e: IOException) { w.close() } }.apply { isDaemon = true }
+        val writer = Thread { try { while (true) { val m = out.take(); try { w.send(m) } catch (e: IOException) { out.addFirst(m); throw e } } } catch (e: InterruptedException) { } catch (e: IOException) { w.close() } }.apply { isDaemon = true }
         val beat = Thread { try { var n = 0; while (true) { out += Msg.Ping(clock()); Thread.sleep(if (n++ < 6) 150 else 3_000) } } catch (e: InterruptedException) { } }.apply { isDaemon = true }
         try {
             w.send(Msg.Join(Wire.VERSION, key, name, face))
             writer.start()
             beat.start()
             while (true) when (val m = w.read() ?: break) {
-                is Msg.Welcome -> { token = m.token; wrong.value = null }
+                is Msg.Welcome -> {
+                    token = m.token; wrong.value = null
+                    // The host waits for these, and they may have been lost with the last connection.
+                    listOfNotNull(part, seated).forEach { out += Msg.Asked(it) }
+                }
                 is Msg.State -> { wrong.value = null; state.value = m.show }
                 is Msg.Cheered -> flying.tryEmit(m.emoji)
                 is Msg.Pong -> pong(m)
@@ -113,6 +119,8 @@ class Guest(private val address: String, private val port: Int, private val name
 
     override fun ask(ask: Ask) {
         // Of how far a download is, only the last word counts.
+        if (ask is Ask.Part) part = ask
+        if (ask is Ask.Seated) seated = ask
         if (ask is Ask.Part) out.removeIf { it is Msg.Asked && it.ask is Ask.Part }
         out += Msg.Asked(ask)
     }

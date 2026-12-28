@@ -9,6 +9,9 @@ import kotlinx.serialization.Serializable
 /** Where a show stands. */
 enum class Phase { LOBBY, WRITE, RECORD, MIX, SCREEN, VOTE, RESULTS }
 
+/** What somebody does in the booth just now, for the others to see. */
+enum class Busy { NOTHING, LISTENING, RECORDING }
+
 /** Who dubs what. */
 enum class Casting(val label: String, val about: String) {
     ROLES("By role", "Everyone plays characters"),
@@ -29,13 +32,17 @@ enum class EffectMode(val label: String, val about: String) {
 }
 
 @Serializable
-data class Rules(val casting: Casting = Casting.ROLES, val script: ScriptMode = ScriptMode.CAPTIONS, val effects: EffectMode = EffectMode.OWN, /** Minutes for writing and for recording; 0 for as long as it takes. */ val minutes: Int = 0)
+data class Rules(val casting: Casting = Casting.ROLES, val script: ScriptMode = ScriptMode.CAPTIONS, val effects: EffectMode = EffectMode.OWN, /** Minutes for writing and for recording; 0 for as long as it takes. */ val minutes: Int = 0,
+    /** One records after the other, and hears those before. */ val turns: Boolean = false)
 
 @Serializable
 data class Player(
     val id: String, val name: String, val face: String, /** Its place in the room, which gives it a color. */ val seat: Int, val here: Boolean = true,
     /** How much of the clip is on their phone, from 0 to 1. */ val part: Float = 0f, val trouble: String? = null,
     /** Done with what this phase asks of them. */ val done: Boolean = false,
+    /** What they do in the booth, and how many of their lines they have. */ val busy: Busy = Busy.NOTHING, val got: Int = 0,
+    /** Has the finished dub and can watch it. */ val seated: Boolean = false,
+    /** Their connection broke a moment ago, and they are expected back. */ val lost: Boolean = false,
     val points: Int = 0, val gained: Int = 0, val timing: Int = 0,
 ) { val ready: Boolean get() = part >= 1f }
 
@@ -79,6 +86,8 @@ data class Show(
     /** Players who have something to do in this round. */
     val working: List<Player> get() = present.filter { p -> cast.values.any { it == p.id } }
     val waiting: List<Player> get() = working.filter { !it.done }
+    /** Whose turn it is to record, in the order of the story. Null while all record at once. */
+    val turn: Player? get() = if (!rules.turns || phase != Phase.RECORD) null else waiting.minByOrNull { p -> linesOf(p.id).minOf { it.from } }
 
     companion object { const val MOST_PLAYERS = 8 }
 }
@@ -90,14 +99,20 @@ sealed interface Ask {
     @Serializable @SerialName("part") data class Part(val footage: String, val part: Float, val trouble: String? = null) : Ask
     @Serializable @SerialName("write") data class Write(val line: Int, val text: String) : Ask
     @Serializable @SerialName("done") data class Done(val on: Boolean, val timing: Int = 0) : Ask
+    /** What the player does in the booth, and how many lines they have. */
+    @Serializable @SerialName("state") data class State(val busy: Busy, val got: Int) : Ask
+    /** The dub of [round] is on this phone and can begin. */
+    @Serializable @SerialName("seated") data class Seated(val round: Int) : Ask
     @Serializable @SerialName("vote") data class Vote(val player: String) : Ask
     @Serializable @SerialName("cheer") data class Cheer(val emoji: String, /** Whose line was playing. */ val player: String? = null) : Ask
 
     sealed interface Lead : Ask
     @Serializable @SerialName("pick") data class Pick(val clip: Clip?, val bed: Boolean) : Lead
     @Serializable @SerialName("rules") data class Set(val rules: Rules) : Lead
-    @Serializable @SerialName("start") data class Start(val seed: Long, val now: Long) : Lead
-    /** Goes on without waiting for whoever is not done. */
+    @Serializable @SerialName("start") data class Start(val seed: Long, val now: Long, /** Whoever has no clip yet only watches. */ val without: Boolean = false) : Lead
+    /** The same clip once more, with new roles. */
+    @Serializable @SerialName("again") data class Again(val seed: Long, val now: Long) : Lead
+    /** Goes on without waiting for whoever is not done; when they take turns, only without the one whose turn it is. */
     @Serializable @SerialName("next") data class Next(val now: Long) : Lead
     @Serializable @SerialName("mixed") data class Mixed(val trouble: String? = null) : Lead
     @Serializable @SerialName("play") data class Play(val cue: Cue?) : Lead

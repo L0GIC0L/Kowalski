@@ -375,7 +375,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             when {
                 c != null && name == Files.video(c.footage) -> shelf.video(c)
                 c != null && name == Files.bed(c.id) -> shelf.bed(c)
-                s != null && name == Files.dub(s.round) -> File(box, "$name.mp4")
+                s != null && name == Files.dub(s.round) -> File(box, "$name.m4a")
+                // Those who take turns hear the ones before them.
+                s != null && s.rules.turns && s.players.any { it.done && name == Files.take(s.round, it.id) } -> File(box, name)
                 else -> null
             }
         })

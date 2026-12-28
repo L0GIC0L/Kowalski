@@ -8,9 +8,10 @@ adb logcat -c || true
 ./gradlew connectedDebugAndroidTest --console=plain | tee $OUT/tests.txt
 result=${PIPESTATUS[0]}
 adb logcat -d >$OUT/log.txt
-grep -E 'Kowalski|Session|Studio|Maker|Host|YouTube|Mic|Finder|TestRunner|AndroidRuntime' $OUT/log.txt | tail -n 150
+# Only what the app itself says, as the emulator's other apps are loud.
+grep -E ' [IWEF] (App|Session|PhoneTest|Studio|Maker|Host|Kit|YouTube|Mic|Finder|Posts|Keeper|Backstage|Crash|TestRunner|AndroidRuntime) *:' $OUT/log.txt | grep -vE '\sW YouTube' | tail -n 250
 # What failed and why, last, where it is found at once.
-find app/build/outputs/androidTest-results -name '*.xml' -exec grep -hE -A 3 '<testcase|<failure' {} + | cut -c1-600
+find app/build/outputs/androidTest-results -name '*.xml' -exec grep -hE -A 40 '<testcase|<failure' {} + | cut -c1-600 | head -n 200
 cp -r app/build/reports/androidTests $OUT/ 2>/dev/null
 [ "$result" = 0 ] || exit "$result"
 

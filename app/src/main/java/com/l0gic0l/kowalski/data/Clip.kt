@@ -18,6 +18,9 @@ enum class Original(val label: String, val about: String) {
 data class Line(val id: Int, val from: Long, val to: Long, val text: String = "", /** A place in [Clip.roles], or [ORIGINAL]. */ val role: Int = 0) {
     val dubbed: Boolean get() = role != ORIGINAL
 
+    /** Whether both are said at the same time, at least for a moment. */
+    fun meets(other: Line): Boolean = from < other.to && other.from < to
+
     /** The role of a line that nobody dubs, which keeps its own voice. */
     companion object { const val ORIGINAL = -1 }
 }
@@ -57,10 +60,11 @@ data class Clip(
     )
 
     companion object {
-        const val LONGEST = 120_000L
+        /** Five minutes. The recording of one player is in memory, and everything else is mixed from files. */
+        const val LONGEST = 300_000L
         const val SHORTEST = 200L
         const val MOST_ROLES = 8
-        const val MOST_LINES = 200
+        const val MOST_LINES = 400
     }
 }
 

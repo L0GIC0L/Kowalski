@@ -54,7 +54,7 @@ import com.l0gic0l.kowalski.sound.Effect
 import com.l0gic0l.kowalski.sound.Pad
 import kotlin.math.ceil
 
-/** Where the voices are recorded: the clip, the words to read, and the buttons under them. */
+/** Where the voices are recorded, one line after the other: record it, hear it, go on to the next. */
 @Composable
 fun BoothPage(session: Session, s: Show) {
     val seat = session.seat
@@ -65,19 +65,29 @@ fun BoothPage(session: Session, s: Show) {
     val video by session.video.collectAsStateWithLifecycle()
     val place = rememberPlace(session.projector.takeIf { video != null })
     val done = s.player(seat.me)?.done == true
+    val turn = s.turn
     val context = LocalContext.current
     var refused by rememberSaveable { mutableStateOf(false) }
     var wanted by remember { mutableStateOf<Line?>(null) }
-    var picked by rememberSaveable { mutableStateOf<Int?>(null) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> refused = !yes; if (yes) session.record(wanted) }
-    fun record(line: Line?) { wanted = line; if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { refused = false; session.record(line) } else ask.launch(Manifest.permission.RECORD_AUDIO) }
+    var at by rememberSaveable(s.round) { mutableIntStateOf(0) }
+    val line = mine.getOrNull(at.coerceIn(0, (mine.size - 1).coerceAtLeast(0)))
+    // Set while the place in the clip belongs to the line, and not to where the person has moved it.
+    var home by remember { mutableStateOf(true) }
+    fun begin(line: Line?) { home = line != null; session.record(line, again = true) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> refused = !yes; if (yes) begin(wanted) }
+    fun record(line: Line?) { wanted = line; if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { refused = false; begin(line) } else ask.launch(Manifest.permission.RECORD_AUDIO) }
+    fun go(to: Int) { home = true; at = to }
     val live = b.doing == Doing.COUNTING || b.doing == Doing.RECORDING
+    val quiet = b.doing == Doing.NOTHING
+    // The words of the line stand under the picture until it is recorded, and again after it.
+    LaunchedEffect(line?.id, quiet, video) { if (home && quiet && line != null) session.seek(line.from) }
 
     // From where the clip is now, or from its beginning once it is over.
     fun from() = if (place.longValue >= clip.length - 300) 0 else place.longValue
-    fun play() { if (b.doing == Doing.PLAYING) session.stop() else if (b.recorded.isNotEmpty() || b.drops.isNotEmpty()) session.listen(from = from()) else session.watch(from = from()) }
+    fun play() { home = false; if (b.doing == Doing.PLAYING) session.stop() else if (b.recorded.isNotEmpty() || b.drops.isNotEmpty() || s.rules.turns) session.listen(from = from()) else session.watch(from = from()) }
 
     Column(Modifier.fillMaxSize()) {
+    Crew(s, seat.me)
     Halves(Modifier.weight(1f), picture = {
         Picture(session.projector, Modifier.fillMaxWidth()) {
             if (b.doing == Doing.COUNTING) Count(b.count)
@@ -87,28 +97,78 @@ fun BoothPage(session: Session, s: Show) {
     }, controls = {
         b.trouble?.let { TroubleCard(it) }
         if (refused) TroubleCard("Without the microphone there is no voice.", "Allow") { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }
-        if (mine.isEmpty()) { Text("You have no lines this time. Enjoy the show.", style = MaterialTheme.typography.titleMedium); Waiting(session, s, "Go on without the rest"); return@Halves }
+        if (line == null) { Panel { Text("You have no lines this time", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("Enjoy the show. It begins as soon as the others are done.") }; Waiting(session, s, "Go on without the rest"); return@Halves }
         if (done) {
-            Panel { Text("Handed in", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("Timing: ${b.timing} of 100", color = MaterialTheme.colorScheme.onSurfaceVariant); if (s.waiting.isNotEmpty()) OutlinedButton({ seat.ask(Ask.Done(false)) }, shapes = ButtonDefaults.shapes()) { Text("Wait, do it again") } }
+            Panel {
+                Text("Handed in", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Timing: ${b.timing} of 100", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (s.waiting.isNotEmpty() && !s.rules.turns) OutlinedButton({ seat.ask(Ask.Done(false)) }, shapes = ButtonDefaults.shapes()) { Text("Wait, do it again") }
+            }
             Waiting(session, s, "Go on without the rest")
             return@Halves
         }
-        Main(session, b, live, enabled = video != null, ::record)
-        Submit(session, b, mine.size)
+        if (turn != null && turn.id != seat.me) {
+            val before = s.waiting.count { p -> s.linesOf(p.id).minOf { it.from }.let { it < mine.minOf { l -> l.from } } }
+            Panel {
+                Text("${turn.name} records now", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(if (before <= 1) "You are next. You will hear what ${turn.name} said." else "$before before you. Read your lines in the meantime.")
+                for (l in mine) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Text(fineClock(l.from), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(wordsOf(s, l)) }
+            }
+            Waiting(session, s, "Go on without ${turn.name}")
+            return@Halves
+        }
+        val has = line.id in b.recorded
+        val next = (1 until mine.size).map { (at + it) % mine.size }.firstOrNull { mine[it].id !in b.recorded }
+        Panel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ go(at - 1) }, enabled = b.idle && at > 0) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "The line before") }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Line ${at + 1} of ${mine.size}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("${clip.roleName(line.role)}, ${"%.1f".format((line.to - line.from) / 1000f)} seconds", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (mine.size > 1) Steps(mine, b, at) { if (b.idle) go(it) }
+                }
+                IconButton({ go(at + 1) }, enabled = b.idle && at < mine.lastIndex) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "The next line") }
+            }
+            Main(session, b, live, has, enabled = video != null, onOriginal = { home = true; session.watch(line) }, onRecord = { record(line) }, onListen = { home = true; session.listen(line) })
+            Text(when { b.doing == Doing.COUNTING -> "Get ready"; b.doing == Doing.RECORDING -> "Speak now"; b.doing == Doing.PLAYING && b.line != null -> "This is how it sounds"; has -> "Not happy? Record it again."; else -> "Tap the microphone to record" }, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (next != null) {
+                if (has) Button({ go(next); record(mine[next]) }, enabled = b.idle, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Icon(Icons.Rounded.Mic, null); Spacer(Modifier.width(8.dp)); Fitting("Good, record line ${next + 1}") }
+                if (b.recorded.isEmpty() && mine.size > 1) TextButton({ record(null) }, enabled = video != null && b.idle, modifier = Modifier.fillMaxWidth()) { Text("Or all ${mine.size} lines in one go") }
+            }
+            if (b.recorded.isNotEmpty()) Submit(session, b, mine.size)
+        }
         if (s.rules.effects == EffectMode.SURPRISE) Text("Some lines get a surprise effect at the premiere.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SectionTitle("Your lines")
-        Stack(mine) { l, shape -> OwnLine(s, l, shape, b, live, picked == l.id, { picked = if (picked == l.id) null else l.id }, { record(l) }, { session.listen(l) }, { if (video != null) session.watch(l) }) { e -> session.effect(e, l.id) } }
-        if (s.rules.effects == EffectMode.OWN) { SectionTitle("Effect for all of your lines"); Effects(mine.map { b.effects[it.id] ?: Effect.NONE }.distinct().singleOrNull(), !live) { session.effect(it, null) } }
-        SectionTitle("Noises")
-        Text("They land where the bar below stands. Move it, or tap them while you listen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Pads(session, b)
-        Shift(session, b, live)
-        Waiting(session, s, "Go on without the rest")
+        var more by rememberSaveable { mutableStateOf(false) }
+        if (s.rules.effects == EffectMode.OWN) { SectionTitle("Effect for this line"); Effects(b.effects[line.id] ?: Effect.NONE, !live) { session.effect(it, line.id) } }
+        FilledTonalButton({ more = !more }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Icon(if (more) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null); Spacer(Modifier.width(8.dp)); Text(if (more) "Less" else "Noises, timing and more") }
+        if (more) {
+            if (s.rules.effects == EffectMode.OWN && mine.size > 1) { SectionTitle("Effect for all of your lines"); Effects(mine.map { b.effects[it.id] ?: Effect.NONE }.distinct().singleOrNull(), !live) { session.effect(it, null) } }
+            SectionTitle("Noises")
+            Text("They land where the bar below stands. Move it, or tap them while you listen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Pads(session, b)
+            Shift(session, b, live)
+            if (mine.size > 1) OutlinedButton({ record(null) }, enabled = video != null && b.idle, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("Record all ${mine.size} lines in one go") }
+        }
+        Waiting(session, s, if (turn != null) null else "Go on without the rest")
     })
     PlayBar(
         clip.length, clip.parts, { l -> s.player(s.cast[l.id])?.seat }, place, b.doing == Doing.PLAYING, ::play, enabled = video != null && b.idle && !live, strong = { s.cast[it.id] == seat.me }, wave = wave, drops = b.drops,
-        working = when (b.doing) { Doing.WORKING -> "Mixing your dub"; Doing.SENDING -> "Handing in"; else -> if (video == null) "Fetching the clip" else null }, part = s.player(seat.me)?.part?.takeIf { video == null }, onSeek = session::seek,
+        working = when (b.doing) { Doing.WORKING -> "Mixing your dub"; Doing.SENDING -> "Handing in"; else -> if (video == null) "Fetching the clip" else null }, part = s.player(seat.me)?.part?.takeIf { video == null }, onSeek = { home = false; session.seek(it) },
     )
+    }
+}
+
+private fun wordsOf(s: Show, l: Line) = if (s.rules.script == ScriptMode.IMPROVISE) "(make something up)" else s.textOf(l).ifBlank { "(make something up)" }
+
+/** A mark for each of the player's lines: filled once it is recorded, and long for the one that is up. */
+@Composable
+private fun Steps(mine: List<Line>, b: Booth, at: Int, onPick: (Int) -> Unit) = FlowRow(Modifier.fillMaxWidth(), Arrangement.Center) {
+    mine.forEachIndexed { i, l ->
+        val has = l.id in b.recorded
+        Box(Modifier.clickable(onClickLabel = "Go to line ${i + 1}") { onPick(i) }.semantics { contentDescription = "Line ${i + 1}, ${if (has) "recorded" else "not recorded"}" }.padding(horizontal = 3.dp, vertical = 8.dp)) {
+            val wide by animateDpAsState(if (i == at) 32.dp else 14.dp, label = "step")
+            Box(Modifier.size(wide, 8.dp).background(if (has) MaterialTheme.colorScheme.primary else if (i == at) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant, CircleShape))
+        }
     }
 }
 
@@ -131,45 +191,30 @@ private fun LiveMark(session: Session, modifier: Modifier) {
 }
 
 @Composable
-private fun Main(session: Session, b: Booth, live: Boolean, enabled: Boolean, record: (Line?) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+private fun Main(session: Session, b: Booth, live: Boolean, has: Boolean, enabled: Boolean, onOriginal: () -> Unit, onRecord: () -> Unit, onListen: () -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
     val tick = rememberTick()
-    FilledTonalIconButton({ if (b.doing == Doing.PLAYING) session.stop() else session.watch() }, enabled = enabled && b.idle, modifier = Modifier.size(60.dp), shapes = IconButtonDefaults.shapes()) { Icon(if (b.doing == Doing.PLAYING) Icons.Rounded.Stop else Icons.Rounded.Movie, if (b.doing == Doing.PLAYING) "Stop" else "Watch the original") }
+    @Composable fun side(icon: androidx.compose.ui.graphics.vector.ImageVector, words: String, label: String, on: Boolean, busy: Boolean, act: () -> Unit) = Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        FilledTonalIconButton(act, enabled = on, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) { if (busy) LoadingIndicator(Modifier.size(32.dp)) else Icon(icon, words) }
+        Text(label, style = MaterialTheme.typography.labelMedium)
+    }
+    val playing = b.doing == Doing.PLAYING
+    side(if (playing) Icons.Rounded.Stop else Icons.Rounded.Movie, if (playing) "Stop" else "Hear the original", if (playing) "Stop" else "Original", enabled && b.idle, false) { if (playing) session.stop() else onOriginal() }
     val c = if (live) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val touch = remember { MutableInteractionSource() }
-    Surface({ tick(); if (live) session.enough() else record(null) }, Modifier.size(96.dp).pressScale(touch), enabled = enabled && (live || b.idle), shape = rememberMorphingShape(if (live) MaterialShapes.Square else MaterialShapes.Cookie12Sided), color = c.copy(alpha = if (enabled) 1f else 0.4f), interactionSource = touch) {
-        Box(contentAlignment = Alignment.Center) { Icon(if (live) Icons.Rounded.Stop else Icons.Rounded.Mic, if (live) "Stop recording" else "Record all of your lines", Modifier.size(44.dp)) }
+    Surface({ tick(); if (live) session.enough() else onRecord() }, Modifier.size(84.dp).pressScale(touch), enabled = enabled && (live || b.idle), shape = rememberMorphingShape(if (live) MaterialShapes.Square else MaterialShapes.Cookie12Sided), color = c.copy(alpha = if (enabled) 1f else 0.4f), interactionSource = touch) {
+        Box(contentAlignment = Alignment.Center) { Icon(if (live) Icons.Rounded.Stop else if (has) Icons.Rounded.Replay else Icons.Rounded.Mic, if (live) "Stop recording" else if (has) "Record this line again" else "Record this line", Modifier.size(44.dp)) }
     }
-    FilledTonalIconButton({ session.listen() }, enabled = enabled && b.idle && (b.recorded.isNotEmpty() || b.drops.isNotEmpty()), modifier = Modifier.size(60.dp), shapes = IconButtonDefaults.shapes()) { if (b.doing == Doing.WORKING) LoadingIndicator(Modifier.size(32.dp)) else Icon(Icons.Rounded.Headphones, "Listen to your dub") }
+    side(Icons.Rounded.Headphones, "Listen to this line", "Yours", enabled && b.idle && has, b.doing == Doing.WORKING, onListen)
 }
 
 @Composable
 private fun Submit(session: Session, b: Booth, lines: Int) {
     val missing = lines - b.recorded.size
-    Button(session::submit, enabled = b.idle && b.recorded.isNotEmpty(), shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+    val words = if (b.doing == Doing.SENDING) "Handing in" else if (missing > 0) "Hand in, $missing ${if (missing == 1) "line" else "lines"} still silent" else "Hand it in"
+    if (missing > 0) TextButton(session::submit, enabled = b.idle, modifier = Modifier.fillMaxWidth()) { Text(words) }
+    else Button(session::submit, enabled = b.idle, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
         if (b.doing == Doing.SENDING) { LoadingIndicator(Modifier.size(28.dp)); Spacer(Modifier.width(8.dp)) }
-        Text(when { b.doing == Doing.SENDING -> "Handing in"; b.recorded.isEmpty() -> "Tap the microphone to record"; missing > 0 -> "Hand in, $missing ${if (missing == 1) "line" else "lines"} still silent"; else -> "Hand it in" })
-    }
-}
-
-@Composable
-private fun OwnLine(s: Show, l: Line, shape: Shape, b: Booth, live: Boolean, open: Boolean, onOpen: () -> Unit, onRecord: () -> Unit, onListen: () -> Unit, onWatch: () -> Unit, onEffect: (Effect) -> Unit) {
-    val has = l.id in b.recorded
-    val active = b.line == l.id
-    Surface(Modifier.fillMaxWidth(), shape = shape, color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.animateContentSize()) {
-            Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Close" else "Effects", onClick = onOpen).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("${fineClock(l.from)}  ${s.clip?.roleName(l.role)}" + (b.effects[l.id]?.takeIf { it != Effect.NONE }?.let { "  ${it.emoji}" } ?: ""), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(if (s.rules.script == ScriptMode.IMPROVISE) "(make something up)" else s.textOf(l).ifBlank { "(make something up)" }, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                }
-                if (has) IconButton(onListen, enabled = b.idle) { Icon(Icons.Rounded.PlayArrow, "Listen to this line") }
-                FilledTonalIconButton(onRecord, enabled = b.idle && !live, shapes = IconButtonDefaults.shapes()) { Icon(if (has) Icons.Rounded.Replay else Icons.Rounded.Mic, if (has) "Record this line again" else "Record this line") }
-            }
-            if (open) Column(Modifier.comesIntoView().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
-                TextButton(onWatch, enabled = b.idle) { Icon(Icons.Rounded.Movie, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Hear the original") }
-                if (s.rules.effects == EffectMode.OWN) Effects(b.effects[l.id] ?: Effect.NONE, !live, onEffect)
-            }
-        }
+        Text(words)
     }
 }
 

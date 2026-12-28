@@ -3,6 +3,7 @@ package com.l0gic0l.kowalski.post
 import com.l0gic0l.kowalski.data.Journal
 import com.l0gic0l.kowalski.net.Msg
 import com.l0gic0l.kowalski.net.Wire
+import com.l0gic0l.kowalski.sound.Wav
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -51,8 +52,8 @@ class Postbox(private val request: File, private val box: File, private val onAn
     fun close() { runCatching { server.close() }; scope.cancel() }
 
     companion object {
-        /** Two minutes of sound and a little more. */
-        private const val MOST = 14_000_000L
+        /** A take of the longest clip and a little more. */
+        private val MOST = Wav.MOST_BYTES + 1_000_000
 
         private suspend fun <T> visit(address: String, port: Int, socket: () -> Socket, f: (Wire) -> T): T = runInterruptible(Dispatchers.IO) {
             val s = socket()

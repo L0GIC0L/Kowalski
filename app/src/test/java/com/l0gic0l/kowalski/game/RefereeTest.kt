@@ -32,6 +32,14 @@ class RefereeTest {
         }
     }
 
+    @Test fun nobodyHasToSayTwoThingsAtOnce() {
+        val c = Clip("t", "T", end = 60_000, roles = listOf("a", "b", "c"), lines = List(12) { Line(it, it / 2 * 5_000L + it % 2 * 500, it / 2 * 5_000L + 4_000, role = if (it % 2 == 0) 0 else 1 + it / 2 % 2) })
+        for (how in Casting.entries) for (n in 2..8) for (seed in 0..20) {
+            val cast = Referee.cast(c, List(n) { "p$it" }, emptyMap(), how, Random(seed))
+            assertTrue("$how with $n", c.lines.all { l -> c.lines.none { it.id != l.id && it.meets(l) && cast[it.id] == cast[l.id] } })
+        }
+    }
+
     @Test fun claimsAreKept() {
         val cast = Referee.cast(clip, listOf("a", "b"), mapOf(1 to "b", 2 to "b"), Casting.ROLES, Random(1))
         assertTrue(clip.lines.all { cast[it.id] == if (it.role == 0) "a" else "b" })
@@ -89,5 +97,49 @@ class RefereeTest {
         var s = room(2).allReady().ask("p0", Ask.Start(1, 0)).ask("p0", Ask.Done(true)).ask("p1", Ask.Done(true)).ask("p0", Ask.Mixed())
         s = s.ask("p0", Ask.Next(0))
         assertEquals(Phase.RESULTS, s.phase)
+    }
+
+    @Test fun inTurnsOneAfterTheOther() {
+        var s = room(3).allReady().ask("p0", Ask.Set(Rules(turns = true, minutes = 1))).ask("p0", Ask.Start(3, 0))
+        val order = s.clip!!.lines.map { s.cast.getValue(it.id) }.distinct()
+        assertEquals(order[0], s.turn!!.id)
+        assertSame("not their turn", s, s.ask(order[1], Ask.Done(true)))
+        assertEquals(60_000L + 1_000, s.until)
+        s = Referee.after(s, order[0], Ask.Done(true), 30_000)
+        assertEquals(order[1], s.turn!!.id)
+        assertEquals("their minute begins now", 90_000L, s.until)
+        assertSame("what others have heard stays", s, s.ask(order[0], Ask.Done(false)))
+        s = Referee.leave(s, order[1], 40_000)
+        assertEquals("whoever left is passed over", order[2], s.turn!!.id)
+        s = Referee.join(s, order[1], "Back", "x")
+        assertEquals("and has their turn when they come back", order[1], s.turn!!.id)
+        s = s.ask("p0", Ask.Next(50_000))
+        assertEquals("the host can pass somebody over", order[2], s.turn!!.id)
+        s = s.ask(order[2], Ask.Done(true))
+        assertEquals(Phase.MIX, s.phase)
+        assertNull(s.turn)
+    }
+
+    @Test fun theOthersSeeHowFarEveryoneIs() {
+        var s = room(2).allReady().ask("p0", Ask.Start(1, 0)).ask("p1", Ask.State(Busy.RECORDING, 99))
+        assertEquals(Busy.RECORDING to s.linesOf("p1").size, s.player("p1")!!.let { it.busy to it.got })
+        s = s.ask("p0", Ask.Done(true)).ask("p1", Ask.Done(true))
+        assertSame("too early", s, s.ask("p1", Ask.Seated(1)))
+        s = s.ask("p0", Ask.Mixed())
+        assertSame("the dub of another round", s, s.ask("p1", Ask.Seated(7)))
+        s = s.ask("p0", Ask.Seated(1)).ask("p1", Ask.Seated(1))
+        assertTrue(s.players.all { it.seated })
+        s = s.ask("p0", Ask.Next(0)).ask("p0", Ask.Again(9, 0))
+        assertEquals(Phase.RECORD to 2, s.phase to s.round)
+        assertTrue(s.players.none { it.seated || it.done || it.got > 0 } && s.cast.isNotEmpty())
+    }
+
+    @Test fun onePhoneWithoutTheClipHoldsUpNobody() {
+        val s = room(3).ask("p0", Ask.Pick(clip, true)).ask("p0", Ask.Part(clip.footage, 1f)).ask("p1", Ask.Part(clip.footage, 1f))
+        assertSame(s, s.ask("p0", Ask.Start(1, 0)))
+        val on = s.ask("p0", Ask.Start(1, 0, without = true))
+        assertEquals(Phase.RECORD, on.phase)
+        assertEquals(setOf("p0", "p1"), on.cast.values.toSet())
+        assertEquals("the host needs it", Phase.LOBBY, room(2).ask("p0", Ask.Pick(clip, true)).ask("p1", Ask.Part(clip.footage, 1f)).ask("p0", Ask.Start(1, 0, without = true)).phase)
     }
 }
