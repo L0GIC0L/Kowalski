@@ -2,6 +2,7 @@ package com.l0gic0l.kowalski.ui
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ImageDecoder
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
@@ -108,7 +109,13 @@ class ScreensTest {
         model.shelf.add(Dub("d1", "Penguins argue over a pebble", listOf("\uD83D\uDC27 Ada", "\uD83E\uDD8A Milo"), System.currentTimeMillis() - 7_200_000, 28_000), file)
     }
 
-    @Before fun start() { app.prefs.change { UiPrefs(dynamicColor = false, reduceMotion = true, name = "Ada", key = "k") }; model.shelf.clips.value.forEach(model.shelf::delete); model.shelf.dubs.value.forEach(model.shelf::delete) }
+    /**
+     * Opens one picture before the pages open several at once: when two threads are the first to do so, the Android of
+     * Robolectric ends the whole test program with "Class not found: java/nio/FloatBuffer".
+     */
+    private fun warm() { val f = File(app.cacheDir, "warm.jpg"); picture(f, 0, 0); ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) }
+
+    @Before fun start() { warm(); app.prefs.change { UiPrefs(dynamicColor = false, reduceMotion = true, name = "Ada", key = "k") }; model.shelf.clips.value.forEach(model.shelf::delete); model.shelf.dubs.value.forEach(model.shelf::delete) }
     @After fun end() { session?.close(); model.leave() }
 
     private fun show(fold: Fold = Fold(), opening: Opening? = null) = mutableStateOf(opening).let { o -> rule.setContent { Shell(model, o, fold) } }
