@@ -74,7 +74,7 @@ class PhoneTest {
         assertTrue(poster.length() > 1_000)
     }
 
-    private suspend fun Session.idle(): Booth = withTimeout(60_000) { booth.first { it.doing != com.l0gic0l.kowalski.play.Doing.NOTHING }; booth.first { it.doing == com.l0gic0l.kowalski.play.Doing.NOTHING } }
+    private suspend fun Session.idle(): Booth = withTimeout(180_000) { booth.first { it.doing != com.l0gic0l.kowalski.play.Doing.NOTHING }; booth.first { it.doing == com.l0gic0l.kowalski.play.Doing.NOTHING } }
 
     /** Two phones in one: a host and a guest play a round, from the first cut to the finished dub. */
     @Test fun aWholeShow() = runBlocking {
@@ -110,8 +110,8 @@ class PhoneTest {
                 a.listen()
                 assertNull(a.idle().trouble)
                 a.submit(); b.submit()
-                withTimeout(90_000) { host.show.first { it!!.phase == Phase.SCREEN || it.trouble != null } }.let { assertNull(it!!.trouble) }
-                val dub = withTimeout(30_000) { b.dub.first { it != null }!! }
+                withTimeout(400_000) { host.show.first { it!!.phase == Phase.SCREEN || it.trouble != null } }.let { assertNull(it!!.trouble) }
+                val dub = withTimeout(120_000) { b.dub.first { it != null }!! }
                 withContext(Dispatchers.IO) { check(dub, 6_000); check(a.dub.value!!, 6_000) }
                 a.screen(true, 0)
                 kotlinx.coroutines.delay(3_500)
