@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.l0gic0l.kowalski.clip.Raw
 import com.l0gic0l.kowalski.clip.Video
+import com.l0gic0l.kowalski.data.Journal
 import com.l0gic0l.kowalski.data.Line
 import com.l0gic0l.kowalski.game.Ask
 import com.l0gic0l.kowalski.game.Phase
@@ -118,7 +119,7 @@ class PhoneTest {
                     s.record()
                     val booth = s.idle()
                     assertNull(booth.trouble)
-                    assertEquals(1, booth.recorded.size)
+                    assertEquals(Journal.text().takeLast(2_500), 1, booth.recorded.size)
                 }
                 a.drop(Pad.HORN)
                 a.listen()

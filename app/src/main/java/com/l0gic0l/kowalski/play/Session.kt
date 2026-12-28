@@ -144,6 +144,7 @@ class Session(
 
     private fun entered(phase: Phase) {
         val show = seat.show.value ?: return
+        Journal.note("Session", "Round ${show.round}, $phase, ${if (seat.hosting) "host" else "guest"}")
         when (phase) {
             Phase.LOBBY -> { stop(); clear(); finished.value = null }
             Phase.WRITE -> { clear(); finished.value = null; show() }
@@ -171,6 +172,9 @@ class Session(
             state.update { it.copy(doing = doing, line = line, trouble = null) }
             try {
                 f()
+            } catch (e: CancellationException) {
+                Journal.note("Session", "$doing was stopped: ${e.message}")
+                throw e
             } catch (e: IOException) {
                 Journal.note("Session", "$doing failed: $e")
                 state.update { it.copy(trouble = if (e is Trouble) e.message else "The connection broke off. Try again.") }
