@@ -47,36 +47,78 @@ class SoundTest {
 
     @Test fun padsAreHeard() { for (p in Pad.entries) assertTrue("$p", p.sound.size in RATE / 20..RATE * 2 && p.sound.all { it.isFinite() } && p.sound.maxOf { abs(it) } in 0.6f..0.71f) }
 
+    private fun temp() = File.createTempFile("sound", ".wav").apply { deleteOnExit() }
+    private fun file(x: Pcm) = temp().also { Wav.write(it, x) }
+    private fun voice(clip: Clip, own: List<Line>, take: ShortArray, drops: List<Drop> = emptyList(), shift: Long = 0): ShortArray = temp().let { Mixer.voice(clip, own, take, emptyMap(), drops, shift, it); Wav.read(it).data }
+    private fun ground(clip: Clip, original: Pcm?, bed: Pcm?): Pcm = temp().let { Mixer.ground(clip, original?.let(::file), bed?.let(::file), it); Wav.read(it) }
+
     private val lines = listOf(Line(0, 1000, 2000), Line(1, 3000, 4000, role = 1), Line(2, 4200, 4800, role = Line.ORIGINAL))
     private val clip = Clip("a", "A", end = 6000, lines = lines)
 
     @Test fun aVoiceLandsOnItsLine() {
         val take = ShortArray(samples(6000)).also { shorts(tone(440f, 800, 0.05f)).copyInto(it, samples(1100)); shorts(tone(440f, 500)).copyInto(it, samples(4500)) }
-        val v = Mixer.voice(clip, listOf(lines[0]), take, emptyMap(), listOf(Drop(Pad.DING, 5000)))
+        val v = voice(clip, listOf(lines[0]), take, listOf(Drop(Pad.DING, 5000)))
         assertTrue("quiet voices get louder", loud(v, 1200, 1800) > 0.1f)
         assertEquals("what is said elsewhere is left out", 0f, loud(v, 4500, 4900), 0f)
         assertTrue(loud(v, 5000, 5300) > 0.05f)
         // 200 ms late recordings are moved back.
-        val late = Mixer.voice(clip, listOf(lines[0]), ShortArray(take.size) { take.getOrElse(it - samples(200)) { 0 } }, emptyMap(), emptyList(), shift = -200)
+        val late = voice(clip, listOf(lines[0]), ShortArray(take.size) { take.getOrElse(it - samples(200)) { 0 } }, shift = -200)
         assertEquals(loud(v, 1100, 1300), loud(late, 1100, 1300), 0.03f)
     }
 
     @Test fun theOriginalVoiceIsGone() {
         val original = Pcm(2, ShortArray(samples(6000) * 2) { 10_000 })
         val bed = Pcm(2, ShortArray(samples(6000) * 2) { 2_000 })
-        val cut = Mixer.ground(clip, original, bed)
+        val cut = ground(clip, original, bed)
         fun at(p: Pcm, ms: Long) = p.data[samples(ms) * 2].toInt()
         assertEquals(listOf(2000, 2000, 2000, 10_000), listOf(500L, 1500L, 3500L, 4500L).map { at(cut, it) })
-        val mute = Mixer.ground(clip.copy(original = Original.MUTE), original, null)
+        val mute = ground(clip.copy(original = Original.MUTE), original, null)
         assertEquals(listOf(10_000, 0, 0, 10_000), listOf(500L, 1500L, 3500L, 4500L).map { at(mute, it) })
-        val low = Mixer.ground(clip.copy(original = Original.KEEP), original, null)
+        val low = ground(clip.copy(original = Original.KEEP), original, null)
         assertEquals(2500, at(low, 1500))
     }
 
     @Test fun manyLoudVoicesDoNotBreak() {
-        val ground = Pcm(2, ShortArray(samples(1000) * 2) { 20_000 })
-        val out = Mixer.mix(ground, generateSequence { ShortArray(samples(1000)) { 30_000 } }.take(8))
-        assertTrue(out.data.all { it > 0 })
+        val out = temp()
+        Mixer.mix(file(Pcm(2, ShortArray(samples(1000) * 2) { 20_000 })), List(8) { file(Pcm(1, ShortArray(samples(1000)) { 30_000 })) }, out)
+        assertTrue(Wav.read(out).data.all { it > 0 })
+    }
+
+    @Test fun twoSpeakAtOnce() {
+        val both = listOf(Line(0, 1000, 2000), Line(1, 1000, 2000, role = 1))
+        val c = clip.copy(lines = both)
+        fun say(hz: Float) = ShortArray(samples(6000)).also { shorts(tone(hz, 1000)).copyInto(it, samples(1000)) }
+        val out = temp()
+        Mixer.mix(file(Pcm(2, ShortArray(samples(6000) * 2))), listOf(file(Pcm(1, voice(c, listOf(both[0]), say(300f)))), file(Pcm(1, voice(c, listOf(both[1]), say(470f))))), out)
+        val x = Wav.read(out).data
+        fun part(hz: Float): Double { var a = 0.0; var b = 0.0; for (i in samples(1200) until samples(1800)) { val t = 2 * PI * hz * i / RATE; a += x[2 * i] * kotlin.math.sin(t); b += x[2 * i] * kotlin.math.cos(t) }; return kotlin.math.sqrt(a * a + b * b) / samples(600) / 32768 }
+        assertTrue("${part(300f)} and ${part(470f)}", part(300f) > 0.05 && part(470f) > 0.05 && part(380f) < 0.01)
+        // One player with both lines has one microphone, and is not twice as loud.
+        assertEquals(loud(voice(c, listOf(both[0]), say(300f)), 1200, 1800), loud(voice(c, both, say(300f)), 1200, 1800), 0.001f)
+    }
+
+    /** What eight players of the longest clip hand in, mixed with less memory than a second of it would need for each. */
+    @Test fun fiveMinutesOfEightPlayers() {
+        val long = Clip("l", "L", end = Clip.LONGEST, lines = List(75) { Line(it, it * 4_000L + 100, it * 4_000L + 3_900) })
+        val size = samples(long.length)
+        val take = ShortArray(size) { (8_000 * kotlin.math.sin(it * 0.05)).toInt().toShort() }
+        val behind = temp()
+        Wav.Writer(behind, 2, size).use { w -> val part = ShortArray(BLOCK * 2) { 1_000 }; repeat(size / BLOCK + 1) { w.write(part) } }
+        val first = temp()
+        Mixer.voice(long, long.lines, take, long.lines.associate { it.id to Effect.real[it.id % Effect.real.size] }, emptyList(), 0, first)
+        assertEquals(44L + size * 2, first.length())
+        assertTrue(first.length() <= Wav.MOST_BYTES)
+        val ground = temp()
+        val out = temp()
+        Mixer.ground(long, behind, behind, ground)
+        val bean = java.lang.management.ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+        val before = bean.getThreadAllocatedBytes(Thread.currentThread().id)
+        Mixer.mix(ground, List(8) { first }, out)
+        val most = bean.getThreadAllocatedBytes(Thread.currentThread().id) - before
+        assertTrue("mixing took $most bytes", most < 8_000_000)
+        assertEquals(44L + size * 4L, out.length())
+        Wav.Reader(out).use { r -> val part = ShortArray(BLOCK * 2); var last = 0; repeat(r.frames / BLOCK) { r.read(part); last = part.maxOf { abs(it.toInt()) } }; assertTrue("the end is heard", last > 3_000) }
+        listOf(behind, first, ground, out).forEach { it.delete() }
     }
 
     @Test fun timingRewardsBeingThere() {
@@ -97,7 +139,9 @@ class SoundTest {
         val mix = Wav.read(wav("mix.wav"))
         val speech = Wav.read(wav("speech.wav")).data
         val m = System.getenv("SPLEETER")
-        val out = Separator.withoutVoices(mix, "$m/vocals.int8.onnx", "$m/accompaniment.int8.onnx", 2)!!
+        val to = temp()
+        assertTrue(Separator.withoutVoices(mix, "$m/vocals.int8.onnx", "$m/accompaniment.int8.onnx", 2, to))
+        val out = Wav.read(to)
         assertEquals(mix.data.size, out.data.size)
         fun speechIn(x: ShortArray): Double { var a = 0.0; var b = 0.0; for (i in x.indices) if (i < speech.size) { a += x[i].toDouble() * speech[i]; b += speech[i].toDouble() * speech[i] }; return a / b }
         assertTrue("was ${speechIn(mix.data)}, is ${speechIn(out.data)}", abs(speechIn(out.data)) < 0.12)

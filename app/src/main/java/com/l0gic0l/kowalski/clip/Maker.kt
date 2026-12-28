@@ -78,7 +78,7 @@ class Maker(private val shelf: Shelf, private val youtube: YouTube, private val 
         scratch.mkdirs()
         val wav = File(scratch, "bed-${clip.id}.wav")
         try {
-            val made = runInterruptible(Dispatchers.IO) { Decoder.read(shelf.video(clip), clip.length)?.let(kit::withoutVoices)?.let { Wav.write(wav, it); true } } ?: return false
+            val made = runInterruptible(Dispatchers.IO) { Decoder.read(shelf.video(clip), clip.length)?.let { kit.withoutVoices(it, wav) } } ?: return false
             if (made) studio.pack(wav, to)
             return made
         } catch (e: Trouble) {

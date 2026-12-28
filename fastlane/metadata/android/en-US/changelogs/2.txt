@@ -1,0 +1,6 @@
+Longer clips, and voices together.
+
+- Clips of up to five minutes, also with 8 players
+- Two or more voices can speak at the same time: "Add a voice" on a line in the clip maker
+- Lines at the same time are read together, and go to different players
+- All phones of a show need this version

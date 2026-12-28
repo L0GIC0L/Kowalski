@@ -51,6 +51,13 @@ import com.l0gic0l.kowalski.ui.theme.KowalskiTheme
 import java.io.File
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.test.assertCountEquals
+import com.l0gic0l.kowalski.ui.components.ReadAlong
+import com.l0gic0l.kowalski.ui.components.Timeline
+import com.l0gic0l.kowalski.data.Script
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -303,6 +310,25 @@ class ScreensTest {
         shot("booth-pads")
         assertEquals(1, session!!.booth.value.drops.size)
         assertTrue(seat.asked.none { it is Ask.Done })
+    }
+
+    @Test fun `two speak at once`() {
+        fill()
+        val both = Script.together(clip, 0)!!
+        model.shelf.save(both)
+        rule.setContent { KowalskiTheme(app.prefs.now) { Column { ReadAlong(both.parts, { it.text }, { "Voice ${it.role}" }, { it.role }, { it.role == 1 }, remember { mutableLongStateOf(1_500) }); Timeline(both.length, both.parts, { it.role }, remember { mutableLongStateOf(1_500) }) } } }
+        shot("together")
+        rule.onAllNodesWithText("Excuse me, that is my pebble.").assertCountEquals(2)
+        rule.onNodeWithText("Voice 1, that's you").assertExists()
+    }
+
+    @Test fun `a voice is added to a line`() {
+        fill(); show()
+        tab("Clips"); rule.onNodeWithText(clip.title).performClick()
+        rule.onNodeWithText("Finders keepers, my friend.").performScrollTo().performClick()
+        rule.onNodeWithText("Add a voice").performScrollTo().performClick()
+        shot("editor-together")
+        assertEquals(listOf(1, 0), model.shelf.clip("penguins")!!.lines.filter { it.text.startsWith("Finders") }.map { it.role })
     }
 
     @Test fun premiere() {

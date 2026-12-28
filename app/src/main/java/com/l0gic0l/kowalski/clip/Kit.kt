@@ -136,15 +136,15 @@ class Kit(context: Context, private val client: () -> OkHttpClient, private val 
     }
 
     /** [from] without its voices, or null when that part of the kit is missing or fails. */
-    fun withoutVoices(from: Pcm): Pcm? {
-        if (Tool.VOICES !in have.value) return null
+    fun withoutVoices(from: Pcm, to: File): Boolean {
+        if (Tool.VOICES !in have.value) return false
         return try {
-            Separator.withoutVoices(from, path(Tool.VOICES, "vocals.int8.onnx"), path(Tool.VOICES, "accompaniment.int8.onnx"), threads)
+            Separator.withoutVoices(from, path(Tool.VOICES, "vocals.int8.onnx"), path(Tool.VOICES, "accompaniment.int8.onnx"), threads, to)
         } catch (e: Throwable) {
             // A phone for which there is no such library plays on without.
             if (e is InterruptedException) throw e
             Journal.note("Kit", "Voices could not be removed: $e")
-            null
+            false
         }
     }
 

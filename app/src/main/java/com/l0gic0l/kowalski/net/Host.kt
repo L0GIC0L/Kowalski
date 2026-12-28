@@ -4,6 +4,7 @@ import com.l0gic0l.kowalski.data.idOf
 import com.l0gic0l.kowalski.game.Ask
 import com.l0gic0l.kowalski.game.Referee
 import com.l0gic0l.kowalski.game.Show
+import com.l0gic0l.kowalski.sound.Wav
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -80,7 +81,7 @@ class Host(name: String, face: String, key: String, private val box: File, priva
                     val id = tokens[first.token]
                     val round = state.value?.round ?: 0
                     // Each guest may only hand in their own take, and only one of a sensible size.
-                    if (id == null || first.name != Files.take(round, id) || first.size !in 44..MOST_TAKE) wire.send(Msg.No("That file is not wanted."))
+                    if (id == null || first.name != Files.take(round, id) || first.size !in 44..Wav.MOST_BYTES) wire.send(Msg.No("That file is not wanted."))
                     else { wire.readFile(File(box, first.name), first.size); wire.send(Msg.Sent(first.size)) }
                 }
                 else -> Unit
@@ -161,7 +162,5 @@ class Host(name: String, face: String, key: String, private val box: File, priva
     companion object {
         /** A guest says something every few seconds; after this long without a word they are gone. */
         const val QUIET = 12_000
-        /** Two minutes of sound and a little more. */
-        private const val MOST_TAKE = 12_000_000L
     }
 }

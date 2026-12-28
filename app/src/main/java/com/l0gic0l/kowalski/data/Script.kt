@@ -74,25 +74,45 @@ object Script {
         for (w in words.take(cut)) before += w.length + 1
         val part = if (cut == 0) 0.5 else before.toDouble() / whole
         val at = (l.from + ((l.to - l.from) * part).toLong()).coerceIn(l.from + Clip.SHORTEST, l.to - Clip.SHORTEST)
-        val next = (clip.lines.maxOf { it.id }) + 1
-        return clip.copy(lines = clip.lines.take(i) + l.copy(to = at, text = words.take(cut).joinToString(" ")) + l.copy(id = next, from = at, text = words.drop(cut).joinToString(" ")) + clip.lines.drop(i + 1))
+        val next = id(clip)
+        return clip.copy(lines = clip.lines.take(i) + l.copy(to = at, text = words.take(cut).joinToString(" ")) + l.copy(id = next, from = at, text = words.drop(cut).joinToString(" ")) + clip.lines.drop(i + 1)).let { c -> c.copy(lines = c.lines.sortedBy { it.from }) }
     }
+
+    /** The line that [merge] joins to the one at [i]: the next one that is not said at the same time by somebody else. */
+    private fun after(clip: Clip, i: Int): Int? = (i + 1..clip.lines.lastIndex).firstOrNull { clip.lines[it].role == clip.lines[i].role || !clip.lines[it].meets(clip.lines[i]) }
+
+    fun merges(clip: Clip, id: Int): Boolean = clip.lines.indexOfFirst { it.id == id }.let { it >= 0 && after(clip, it) != null }
 
     /** The line together with the one after it. */
     fun merge(clip: Clip, id: Int): Clip {
-        val i = clip.lines.indexOfFirst { it.id == id }.takeIf { it in 0 until clip.lines.lastIndex } ?: return clip
-        val (a, b) = clip.lines[i] to clip.lines[i + 1]
-        return clip.copy(lines = clip.lines.take(i) + a.copy(to = maxOf(a.to, b.to), text = "${a.text} ${b.text}".trim()) + clip.lines.drop(i + 2))
+        val i = clip.lines.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: return clip
+        val j = after(clip, i) ?: return clip
+        val (a, b) = clip.lines[i] to clip.lines[j]
+        return clip.copy(lines = clip.lines.mapNotNull { if (it.id == a.id) a.copy(to = maxOf(a.to, b.to), text = "${a.text} ${b.text}".trim()) else it.takeIf { l -> l.id != b.id } })
     }
 
-    /** A new line in the first room there is at [at], or null without any. */
+    /** A new line at [at]. Where somebody speaks already, it goes to a voice that is silent then. Null when all of them speak, or at the very end. */
     fun add(clip: Clip, at: Long): Clip? {
-        val end = clip.lines.filter { it.from > at }.minOfOrNull { it.from } ?: clip.length
-        val start = maxOf(at, clip.lines.filter { it.from <= at }.maxOfOrNull { it.to } ?: 0)
-        if (end - start < Clip.SHORTEST) return null
-        val line = Line((clip.lines.maxOfOrNull { it.id } ?: -1) + 1, start, minOf(end, start + 2_500))
-        return clip.copy(lines = (clip.lines + line).sortedBy { it.from })
+        val busy = clip.lines.any { at in it.from until it.to }
+        // In a gap the line fills it up and does not run into the next one.
+        val end = minOf(clip.length, at + 2_500, if (busy) clip.length else clip.lines.filter { it.from >= at }.minOfOrNull { it.from } ?: clip.length)
+        if (end - at < Clip.SHORTEST) return null
+        val line = Line(id(clip), at, end)
+        return put(clip, line.copy(role = if (busy) silent(clip, line).firstOrNull() ?: return null else 0))
     }
+
+    /** The same words at the same time for one more voice, which is a new one if all others speak already. Null when there are no more. */
+    fun together(clip: Clip, id: Int): Clip? {
+        val line = clip.lines.firstOrNull { it.id == id }?.copy(id = id(clip)) ?: return null
+        silent(clip, line).firstOrNull()?.let { return put(clip, line.copy(role = it)) }
+        if (clip.roles.size >= Clip.MOST_ROLES) return null
+        return put(voices(clip, clip.roles.size + 1), line.copy(role = clip.roles.size))
+    }
+
+    private fun id(clip: Clip) = (clip.lines.maxOfOrNull { it.id } ?: -1) + 1
+    private fun put(clip: Clip, line: Line): Clip? = if (clip.lines.size >= Clip.MOST_LINES) null else clip.copy(lines = (clip.lines + line).sortedBy { it.from })
+    /** The voices that say nothing during [line]. */
+    private fun silent(clip: Clip, line: Line) = clip.roles.indices.filter { r -> clip.lines.none { it.role == r && it.meets(line) } }
 
     /** With [n] voices. Those that are too many hand their lines on to the first ones. */
     fun voices(clip: Clip, n: Int): Clip {

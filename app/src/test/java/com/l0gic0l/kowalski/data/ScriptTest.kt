@@ -61,8 +61,8 @@ class ScriptTest {
         val whole = Script.merge(cut, 0)
         assertEquals("I know what you did", whole.lines[0].text)
         assertEquals(5000, whole.lines[0].to)
-        assertEquals(5000L, Script.add(clip, 3000)!!.lines[1].from)
-        assertNull(Script.add(clip.copy(lines = listOf(Line(0, 0, 10_000))), 500))
+        assertEquals(5000L to 6000L, Script.add(clip, 5000)!!.lines[1].let { it.from to it.to })
+        assertNull("the only voice speaks", Script.add(clip.copy(roles = listOf("x"), lines = listOf(Line(0, 0, 10_000))), 500))
         assertEquals(setOf(0), Script.voices(clip, 1).lines.map { it.role }.toSet())
     }
 
@@ -83,5 +83,17 @@ class ScriptTest {
         val (w, t) = Kit.joined(arrayOf(" Hel", "lo", ",", " you", "<unk>"), floatArrayOf(0.1f, 0.2f, 0.3f, 1f, 1.2f), 1000)
         assertEquals(listOf("Hello,", "you"), w)
         assertEquals(listOf(1020L, 1920L), t)
+    }
+
+    @Test fun voicesCanSpeakAtOnce() {
+        val clip = Clip("a", "A", end = 10_000, roles = listOf("x", "y"), lines = listOf(Line(0, 1_000, 3_000, "Hello there"), Line(1, 4_000, 5_000, "Next")))
+        val two = Script.together(clip, 0)!!
+        assertEquals(listOf(clip.lines[0], Line(2, 1_000, 3_000, "Hello there", 1), clip.lines[1]), two.lines)
+        val three = Script.together(two, 0)!!
+        assertEquals("a third voice is made for it", 3 to listOf(0, 1, 2), three.roles.size to three.lines.take(3).map { it.role })
+        // A line is not joined with one that somebody else says at the same time.
+        assertEquals(listOf(0 to "Hello there Next", 2 to "Hello there"), Script.merge(two, 0).lines.map { it.id to it.text })
+        assertEquals(Line(2, 2_000, 4_500, "", 1), Script.add(clip, 2_000)!!.lines[1])
+        assertNull("both speak", Script.add(two, 2_000))
     }
 }

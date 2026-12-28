@@ -94,7 +94,9 @@ fun PremierePage(model: AppModel, session: Session, s: Show) {
                     for (e in CHEERS) FilledTonalIconButton({
                         tick(); fly(e)
                         val t = place.longValue
-                        seat.ask(Ask.Cheer(e, clip.parts.lastOrNull { t in it.from..it.to + 1_500 }?.let { s.cast[it.id] }))
+                        val last = clip.parts.lastOrNull { t in it.from..it.to + 1_500 }
+                        // While two speak, chance decides whom it is for.
+                        seat.ask(Ask.Cheer(e, clip.parts.filter { it === last || last != null && it.meets(last) && t in it.from..it.to }.randomOrNull()?.let { s.cast[it.id] }))
                     }, modifier = Modifier.size(52.dp), shapes = IconButtonDefaults.shapes()) { Text(e, fontSize = 24.sp) }
                 }
                 Text("A cheer goes to whoever is speaking.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

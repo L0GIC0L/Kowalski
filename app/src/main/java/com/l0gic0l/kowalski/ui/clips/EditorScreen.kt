@@ -107,11 +107,11 @@ fun EditorScreen(model: AppModel, id: String, onBack: () -> Unit, onAsk: (Clip) 
             if (clip.original == Original.REMOVE && !model.hasBed(clip)) KitCard(model)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle("Script", Modifier.weight(1f))
-                TextButton({ val more = Script.add(clip, place.longValue); if (more == null) model.tell("There is no room for a line here") else { save(more); open = more.lines.firstOrNull { l -> clip.lines.none { it.id == l.id } }?.id } }) { Icon(Icons.Rounded.Add, null); Text("Line at ${fineClock(place.longValue / 100 * 100)}") }
+                TextButton({ val more = Script.add(clip, place.longValue); if (more == null) model.tell("Every voice speaks here already") else { save(more); open = more.lines.firstOrNull { l -> clip.lines.none { it.id == l.id } }?.id } }) { Icon(Icons.Rounded.Add, null); Text("Line at ${fineClock(place.longValue / 100 * 100)}") }
             }
             Stack(clip.lines) { l, shape ->
-                LineRow(clip, l, shape, open == l.id, last = l == clip.lines.last(), onOpen = { open = if (open == l.id) null else l.id; playing = null; projector.seek(l.from) }, onPlay = { playing = l.from to l.to }, onChange = { f -> change(l, f) },
-                    onSplit = { save(Script.split(clip, l.id)) }, onMerge = { save(Script.merge(clip, l.id)) }, onDelete = { open = null; save(clip.copy(lines = clip.lines.filter { it.id != l.id })) }, here = { place.longValue })
+                LineRow(clip, l, shape, open == l.id, last = !Script.merges(clip, l.id), onOpen = { open = if (open == l.id) null else l.id; playing = null; projector.seek(l.from) }, onPlay = { playing = l.from to l.to }, onChange = { f -> change(l, f) },
+                    onSplit = { save(Script.split(clip, l.id)) }, onMerge = { save(Script.merge(clip, l.id)) }, onTogether = { val more = Script.together(clip, l.id); if (more == null) model.tell("Every voice speaks here already") else { save(more); open = more.lines.firstOrNull { n -> clip.lines.none { it.id == n.id } }?.id } }, onDelete = { open = null; save(clip.copy(lines = clip.lines.filter { it.id != l.id })) }, here = { place.longValue })
             }
             Spacer(Modifier.height(24.dp))
         })
@@ -138,7 +138,7 @@ private fun Voices(clip: Clip, save: (Clip) -> Unit) = Panel {
 }
 
 @Composable
-private fun LineRow(clip: Clip, l: Line, shape: Shape, open: Boolean, last: Boolean, onOpen: () -> Unit, onPlay: () -> Unit, onChange: (Line.() -> Line) -> Unit, onSplit: () -> Unit, onMerge: () -> Unit, onDelete: () -> Unit, here: () -> Long) {
+private fun LineRow(clip: Clip, l: Line, shape: Shape, open: Boolean, last: Boolean, onOpen: () -> Unit, onPlay: () -> Unit, onChange: (Line.() -> Line) -> Unit, onSplit: () -> Unit, onMerge: () -> Unit, onTogether: () -> Unit, onDelete: () -> Unit, here: () -> Long) {
     val c = if (l.dubbed) voiceTint(l.role) else Tint(MaterialTheme.colorScheme.outline, MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
     Surface(Modifier.fillMaxWidth(), shape = shape, color = if (open) c.container else MaterialTheme.colorScheme.surfaceContainer, contentColor = if (open) c.onContainer else MaterialTheme.colorScheme.onSurface) {
         Column(Modifier.animateContentSize()) {
@@ -164,6 +164,7 @@ private fun LineRow(clip: Clip, l: Line, shape: Shape, open: Boolean, last: Bool
                     val colors = ButtonDefaults.textButtonColors(contentColor = c.onContainer)
                     TextButton(onSplit, enabled = l.to - l.from >= Clip.SHORTEST * 2, colors = colors) { Icon(Icons.AutoMirrored.Rounded.CallSplit, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Split") }
                     TextButton(onMerge, enabled = !last, colors = colors) { Icon(Icons.AutoMirrored.Rounded.CallMerge, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Join next") }
+                    TextButton(onTogether, colors = colors) { Icon(Icons.Rounded.Group, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add a voice") }
                     TextButton(onDelete, colors = colors) { Icon(Icons.Rounded.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Delete") }
                 }
             }

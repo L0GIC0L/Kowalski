@@ -15,11 +15,11 @@ import kotlin.concurrent.thread
 import kotlin.math.abs
 
 /** What the microphone heard. [at] is the time of the clip, in ms, at which it begins. */
-class Heard(val data: ShortArray, val at: Double) {
+class Heard(val data: ShortArray, private val count: Int, val at: Double) {
     /** Puts the part of it that belongs into [window] in its place in [take]. [nudge] moves it, in ms. */
     fun into(take: ShortArray, window: LongRange, nudge: Int) {
         val shift = ((at + nudge) * RATE / 1000).toInt()
-        for (i in samples(window.first) until samples(window.last).coerceAtMost(take.size)) take[i] = data.getOrElse(i - shift) { 0 }
+        for (i in samples(window.first) until samples(window.last).coerceAtMost(take.size)) take[i] = if (i - shift in 0 until count) data[i - shift] else 0
     }
 }
 
@@ -65,7 +65,7 @@ class Mic(most: Long) {
         cancel()
         // The middle one of all, as single ones can be late.
         val at = seen.map { (nano, place) -> place - (nano - first) / 1e6 }.sorted().let { it.getOrElse(it.size / 2) { 0.0 } }
-        return Heard(data.copyOf(count), at)
+        return Heard(data, count, at)
     }
 
     fun cancel() {

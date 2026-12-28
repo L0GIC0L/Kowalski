@@ -15,7 +15,7 @@ Android 8.0 or later. Most phones take the `arm64-v8a` APK.
 
 ## A round
 
-1. **Clip.** Search YouTube, paste or share a link, or take a video of the phone. Choose up to two minutes of it.
+1. **Clip.** Search YouTube, paste or share a link, or take a video of the phone. Choose up to five minutes of it.
 2. **Lobby.** The others find the show by themselves, scan the square code, or type seven letters. Each phone fetches the clip itself with yt-dlp. If YouTube refuses one, it takes the clip from the host.
 3. **Booth.** The words light up to read along. Record everything in one go or line by line, add effects and noises, listen, hand it in.
 4. **Premiere.** The host's phone mixes all voices into one dub, and it plays on all phones at the same moment. Cheers fly over it.
@@ -40,7 +40,7 @@ With the last voice the dub is put together. You can also finish it earlier; voi
 ## The clip maker
 
 The script comes from YouTube's captions, or the phone writes it. Lines can be split, joined, moved, reworded and given to up to 8 voices, or left
-to the original voice. A clip can be shared as a preset: a small file with the script and the place in the video, and not the video itself.
+to the original voice. **Two or more voices can speak at once**: tap "Add a voice" on a line, or add a line where somebody speaks already. A clip can be shared as a preset: a small file with the script and the place in the video, and not the video itself.
 
 What becomes of the original voices is up to each clip: they are **cut out** while music and noises stay, **muted** under each line, or **kept low**.
 

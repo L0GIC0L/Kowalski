@@ -32,6 +32,14 @@ class RefereeTest {
         }
     }
 
+    @Test fun nobodyHasToSayTwoThingsAtOnce() {
+        val c = Clip("t", "T", end = 60_000, roles = listOf("a", "b", "c"), lines = List(12) { Line(it, it / 2 * 5_000L + it % 2 * 500, it / 2 * 5_000L + 4_000, role = if (it % 2 == 0) 0 else 1 + it / 2 % 2) })
+        for (how in Casting.entries) for (n in 2..8) for (seed in 0..20) {
+            val cast = Referee.cast(c, List(n) { "p$it" }, emptyMap(), how, Random(seed))
+            assertTrue("$how with $n", c.lines.all { l -> c.lines.none { it.id != l.id && it.meets(l) && cast[it.id] == cast[l.id] } })
+        }
+    }
+
     @Test fun claimsAreKept() {
         val cast = Referee.cast(clip, listOf("a", "b"), mapOf(1 to "b", 2 to "b"), Casting.ROLES, Random(1))
         assertTrue(clip.lines.all { cast[it.id] == if (it.role == 0) "a" else "b" })

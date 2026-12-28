@@ -142,13 +142,16 @@ fun PersonRow(p: Person, trailing: @Composable () -> Unit = {}) = Row(verticalAl
 fun Timeline(length: Long, lines: List<Line>, turn: (Line) -> Int?, place: LongState, modifier: Modifier = Modifier, strong: (Line) -> Boolean = { true }, wave: FloatArray = FloatArray(0), drops: List<Drop> = emptyList(), onSeek: ((Long) -> Unit)? = null) {
     val tints = (0..7).map { voiceTint(it) }
     val s = MaterialTheme.colorScheme
+    val rows = remember(lines) { rowsOf(lines) }
     val touch = if (onSeek == null) Modifier else Modifier.pointerSeek(length, onSeek)
     Canvas(modifier.fillMaxWidth().height(56.dp).clip(corner(16.dp)).background(s.surfaceContainerHighest).then(touch)) {
         fun x(ms: Long) = size.width * ms / length.coerceAtLeast(1)
         for (l in lines) {
             val n = turn(l)
             val c = if (n == null) s.outlineVariant else if (strong(l)) tints[Math.floorMod(n, 8)].strong else tints[Math.floorMod(n, 8)].container
-            drawRoundRect(c, Offset(x(l.from), size.height * 0.16f), Size((x(l.to) - x(l.from) - 1.dp.toPx()).coerceAtLeast(2f), size.height * 0.68f), CornerRadius(6.dp.toPx()))
+            val (row, of) = rows.getValue(l.id)
+            val high = size.height * 0.68f / of
+            drawRoundRect(c, Offset(x(l.from), size.height * 0.16f + high * row), Size((x(l.to) - x(l.from) - 1.dp.toPx()).coerceAtLeast(2f), high - if (of > 1) 1.dp.toPx() else 0f), CornerRadius(6.dp.toPx() / of))
         }
         if (wave.isNotEmpty()) for (i in wave.indices) {
             val h = (wave[i] * 2.2f).coerceAtMost(1f) * size.height * 0.6f
@@ -160,6 +163,22 @@ fun Timeline(length: Long, lines: List<Line>, turn: (Line) -> Int?, place: LongS
     }
 }
 
+/** The row of each line by its id, and how many rows there are where it is: lines at the same time lie below each other. */
+internal fun rowsOf(lines: List<Line>): Map<Int, Pair<Int, Int>> {
+    val rows = HashMap<Int, Pair<Int, Int>>()
+    val group = ArrayList<Pair<Int, Int>>()
+    val ends = ArrayList<Long>()
+    fun close() { for ((id, row) in group) rows[id] = row to ends.size; group.clear(); ends.clear() }
+    for (l in lines.sortedBy { it.from }) {
+        if (ends.all { it <= l.from }) close()
+        val row = ends.indexOfFirst { it <= l.from }.let { if (it < 0) { ends += 0L; ends.lastIndex } else it }
+        ends[row] = l.to
+        group += l.id to row
+    }
+    close()
+    return rows
+}
+
 private fun Modifier.pointerSeek(length: Long, onSeek: (Long) -> Unit): Modifier = pointerInput(length) {
     fun go(x: Float) = onSeek((length * (x / size.width).coerceIn(0f, 1f)).toLong())
     awaitEachGesture {
@@ -169,23 +188,29 @@ private fun Modifier.pointerSeek(length: Long, onSeek: (Long) -> Unit): Modifier
     }
 }
 
-/** The words to read: the line that is on now, filling up in its color as time passes, and the one after it. */
+/** What is read at [t]: the line that is on or comes next, with all that are said at the same time, those that are [mine] first. */
+internal fun readAt(lines: List<Line>, t: Long, mine: (Line) -> Boolean): List<Line> {
+    val now = lines.filter { t < it.to + 150 }.minByOrNull { it.from }?.takeIf { t >= it.from - 1_200 } ?: return emptyList()
+    return lines.filter { it.id == now.id || it.meets(now) && t < it.to + 150 && t >= it.from - 1_200 }.sortedByDescending(mine)
+}
+
+/** The words to read: the lines that are on now, filling up in their color as time passes. */
 @Composable
 fun ReadAlong(lines: List<Line>, text: (Line) -> String, who: (Line) -> String?, turn: (Line) -> Int, mine: (Line) -> Boolean, place: LongState, hidden: Boolean = false) {
     // Read in a derived state, so that only a change of line lays the text out again.
-    val now by remember(lines) { derivedStateOf { val t = place.longValue; lines.firstOrNull { t < it.to + 150 } } }
-    val line = now
-    val on by remember(line) { derivedStateOf { line != null && place.longValue >= line.from - 1_200 } }
+    val now by remember(lines) { derivedStateOf { readAt(lines, place.longValue, mine) } }
     Column(Modifier.fillMaxWidth().heightIn(min = 108.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        AnimatedContent(line?.takeIf { on }, transitionSpec = { (fadeIn(tween(160)) + slideInVertically { it / 4 }) togetherWith fadeOut(tween(90)) }, label = "line") { l ->
-            if (l == null) Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) { Text("\u2022 \u2022 \u2022", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.outline) }
-            else {
-                val c = voiceTint(turn(l))
-                val own = mine(l)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    who(l)?.let { Text(if (own) "$it, that's you" else it, style = MaterialTheme.typography.labelLarge, color = c.strong) }
-                    val words = text(l).takeIf { !hidden && it.isNotBlank() } ?: if (own) "Say something!" else "(makes something up)"
-                    FillingText(words, l, place, if (own) c.strong else MaterialTheme.colorScheme.onSurfaceVariant, own)
+        AnimatedContent(now, transitionSpec = { (fadeIn(tween(160)) + slideInVertically { it / 4 }) togetherWith fadeOut(tween(90)) }, label = "line") { all ->
+            if (all.isEmpty()) Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) { Text("\u2022 \u2022 \u2022", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.outline) }
+            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (l in all) {
+                    val c = voiceTint(turn(l))
+                    val own = mine(l)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        who(l)?.let { Text(if (own) "$it, that's you" else it, style = MaterialTheme.typography.labelLarge, color = c.strong) }
+                        val words = text(l).takeIf { !hidden && it.isNotBlank() } ?: if (own) "Say something!" else "(makes something up)"
+                        FillingText(words, l, place, if (own) c.strong else MaterialTheme.colorScheme.onSurfaceVariant, own)
+                    }
                 }
             }
         }

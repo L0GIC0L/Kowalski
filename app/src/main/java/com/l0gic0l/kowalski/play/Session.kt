@@ -23,8 +23,6 @@ import com.l0gic0l.kowalski.sound.Drop
 import com.l0gic0l.kowalski.sound.Effect
 import com.l0gic0l.kowalski.sound.Mixer
 import com.l0gic0l.kowalski.sound.Pad
-import com.l0gic0l.kowalski.sound.Pcm
-import com.l0gic0l.kowalski.sound.Wav
 import com.l0gic0l.kowalski.sound.samples
 import java.io.File
 import java.io.IOException
@@ -89,7 +87,7 @@ class Session(
     private val pictures = MutableStateFlow<File?>(null)
     val video: StateFlow<File?> = pictures.asStateFlow()
     private val bedFile = MutableStateFlow<File?>(null)
-    private var ground: Pair<String, Pcm>? = null
+    private var ground: Pair<Clip, File>? = null
 
     /** The finished dub of this round. */
     private val finished = MutableStateFlow<File?>(null)
@@ -224,8 +222,8 @@ class Session(
             val guide = when (prefs.now.guide) { Guide.ALWAYS -> true; Guide.NEVER -> false; Guide.HEADPHONES -> Mic.headphones(context) }
             projector.load(video, bedFile.value)
             projector.volume = if (guide) 1f else 0f
-            val from = Mixer.window(lines.first(), own, clip.length).first
-            val to = Mixer.window(lines.last(), own, clip.length).last
+            val from = lines.minOf { Mixer.window(it, own, clip.length).first }
+            val to = lines.maxOf { Mixer.window(it, own, clip.length).last }
             val lead = (from - LEAD).coerceAtLeast(0)
             projector.seek(lead)
             if (!projector.ready()) throw Trouble("The clip does not play on this phone.")
@@ -281,20 +279,22 @@ class Session(
     fun undrop() = state.update { it.copy(drops = it.drops.dropLast(1)) }
 
     /** What the player hands in, with every effect. */
-    private fun voice(show: Show, surprise: Boolean): ShortArray {
+    private fun voice(show: Show, surprise: Boolean, to: File) {
         val b = state.value
         val own = show.linesOf(seat.me).filter { it.id in b.recorded }
         val effects = when (show.rules.effects) { EffectMode.OWN -> b.effects; EffectMode.OFF -> emptyMap(); EffectMode.SURPRISE -> if (surprise) show.surprise else emptyMap() }
-        return Mixer.voice(show.clip!!, own, take, effects, b.drops, b.shift.toLong())
+        box.mkdirs()
+        Mixer.voice(show.clip!!, own, take, effects, b.drops, b.shift.toLong(), to)
     }
 
-    /** What is behind the voices. Decoded once for each clip. */
-    private suspend fun ground(clip: Clip): Pcm {
-        ground?.let { (id, pcm) -> if (id == clip.id) return pcm }
+    /** What is behind the voices, as a file. Made once for each clip. */
+    private suspend fun ground(clip: Clip): File {
+        ground?.let { (of, file) -> if (of == clip && file.exists()) return file }
         val video = pictures.value ?: throw Trouble("The clip is not on this phone yet.")
-        val pcm = runInterruptible(Dispatchers.IO) { Mixer.ground(clip, Decoder.read(video, clip.length), bedFile.value?.let { Decoder.read(it, clip.length) }) }
-        ground = clip.id to pcm
-        return pcm
+        val file = File(box, "ground.wav")
+        runInterruptible(Dispatchers.IO) { box.mkdirs(); Decoder.ground(clip, video, bedFile.value, file) }
+        ground = clip to file
+        return file
     }
 
     /** Plays the player's own part as it will sound, all of it or one [line]. */
@@ -305,7 +305,7 @@ class Session(
         run(Doing.WORKING, line?.id) {
             val wav = File(box, "listen.wav")
             val g = ground(clip)
-            withContext(Dispatchers.Default) { val v = voice(show, surprise = false); box.mkdirs(); Wav.write(wav, Mixer.mix(g, sequenceOf(v))) }
+            withContext(Dispatchers.Default) { val v = File(box, "listen-voice.wav"); voice(show, surprise = false, v); Mixer.mix(g, listOf(v), wav); v.delete() }
             projector.load(video, wav, again = true)
             projector.volume = 1f
             state.update { it.copy(doing = Doing.PLAYING) }
@@ -318,7 +318,7 @@ class Session(
         val show = seat.show.value ?: return
         run(Doing.SENDING) {
             val wav = File(box, "mine.wav")
-            withContext(Dispatchers.Default) { box.mkdirs(); Wav.write(wav, Pcm(1, voice(show, surprise = true))) }
+            withContext(Dispatchers.Default) { voice(show, surprise = true, wav) }
             seat.put(Files.take(show.round, seat.me), wav)
             seat.ask(Ask.Done(true, state.value.timing))
         }
@@ -334,9 +334,7 @@ class Session(
                 val wav = File(box, "mix.wav")
                 val to = File(box, "${Files.dub(show.round)}.mp4")
                 val g = ground(clip)
-                // The take of the host is safe in its file, and the memory is needed now.
-                take = ShortArray(0)
-                withContext(Dispatchers.Default) { Wav.write(wav, Mixer.mix(g, takes.asSequence().map { Wav.read(it).data })) }
+                withContext(Dispatchers.Default) { Mixer.mix(g, takes, wav) }
                 studio.join(video, wav, to)
                 wav.delete()
                 keep(show, to)

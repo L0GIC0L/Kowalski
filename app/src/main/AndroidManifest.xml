@@ -17,7 +17,7 @@
         android:name="android.hardware.microphone"
         android:required="true" />
 
-    <!-- Two minutes of sound of eight players are mixed in memory. -->
+    <!-- The models of the auto kit and five minutes of sound need room. -->
     <application
         android:name=".KowalskiApp"
         android:allowBackup="true"

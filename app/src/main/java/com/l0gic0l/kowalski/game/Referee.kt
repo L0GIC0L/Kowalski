@@ -100,17 +100,20 @@ object Referee {
         if (players.isEmpty() || lines.isEmpty()) return emptyMap()
         val order = players.shuffled(random)
         val cast = HashMap<Int, String>()
+        // Nobody can say two things at once, so whoever speaks then already is passed over while others are free.
+        fun free(l: Line, p: String) = lines.none { cast[it.id] == p && it.id != l.id && it.meets(l) }
+        fun hand(l: Line, first: Int) { cast[l.id] = order.indices.map { order[(first + it) % order.size] }.let { all -> all.firstOrNull { free(l, it) } ?: all.first() } }
         when (how) {
-            Casting.RELAY -> lines.forEachIndexed { i, l -> cast[l.id] = order[(i.toLong() * minOf(order.size, lines.size) / lines.size).toInt()] }
-            Casting.CHAOS -> lines.shuffled(random).forEachIndexed { i, l -> cast[l.id] = order[i % order.size] }
+            Casting.RELAY -> lines.forEachIndexed { i, l -> hand(l, (i.toLong() * minOf(order.size, lines.size) / lines.size).toInt()) }
+            Casting.CHAOS -> lines.shuffled(random).forEachIndexed { i, l -> hand(l, i % order.size) }
             Casting.ROLES -> {
                 val time = order.associateWithTo(LinkedHashMap()) { 0L }
                 fun give(l: Line, to: String) { cast[l.id]?.let { time[it] = time.getValue(it) - (l.to - l.from) }; cast[l.id] = to; time[to] = time.getValue(to) + l.to - l.from }
                 val roles = lines.groupBy { it.role }.toList().sortedByDescending { (_, all) -> all.sumOf { it.to - it.from } }
                 val (asked, open) = roles.partition { claims[it.first] in players }
                 for ((role, all) in asked) all.forEach { give(it, claims.getValue(role)) }
-                // The longest roles go first, each to whoever has the least to say.
-                for ((_, all) in open) { val to = time.minBy { it.value }.key; all.forEach { give(it, to) } }
+                // The longest roles go first, each to whoever has the least to say, and is not needed elsewhere at the same time.
+                for ((_, all) in open) { val to = time.keys.minWith(compareBy({ p -> all.count { !free(it, p) } }, { time.getValue(it) })); all.forEach { give(it, to) } }
                 // Whoever has nothing shares the lines of the one with the most of them.
                 for (p in order.filter { p -> cast.values.none { it == p } }) {
                     val (_, most) = lines.groupBy { cast.getValue(it.id) }.maxBy { it.value.size }.toPair()
