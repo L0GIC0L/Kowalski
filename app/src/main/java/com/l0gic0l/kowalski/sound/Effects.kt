@@ -14,7 +14,7 @@ import kotlin.math.tanh
 enum class Effect(val label: String, val emoji: String) {
     NONE("Plain", "\uD83C\uDF99\uFE0F"),
     CHIPMUNK("Chipmunk", "\uD83D\uDC3F\uFE0F"),
-    GIANT("Giant", "\uD83E\uDDCC"),
+    GIANT("Giant", "\uD83E\uDD8D"),
     DEMON("Demon", "\uD83D\uDE08"),
     ROBOT("Robot", "\uD83E\uDD16"),
     ALIEN("Alien", "\uD83D\uDC7D"),
@@ -22,10 +22,10 @@ enum class Effect(val label: String, val emoji: String) {
     MEGAPHONE("Megaphone", "\uD83D\uDCE2"),
     CAVE("Cave", "\uD83E\uDD87"),
     HALL("Concert hall", "\uD83C\uDFDB\uFE0F"),
-    UNDERWATER("Underwater", "\uD83E\uDEE7"),
+    UNDERWATER("Underwater", "\uD83C\uDF0A"),
     CROWD("Crowd", "\uD83D\uDC65"),
     GHOST("Ghost", "\uD83D\uDC7B"),
-    NERVOUS("Nervous", "\uD83E\uDEE8");
+    NERVOUS("Nervous", "\uD83D\uDE30");
 
     /** The sound with this effect. It can be longer than [x], by the echo that is left. */
     fun on(x: FloatArray): FloatArray = when (this) {

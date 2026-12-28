@@ -11,7 +11,7 @@ import kotlinx.serialization.Serializable
 enum class Pad(val label: String, val emoji: String) {
     BOING("Boing", "\uD83C\uDF00"), HORN("Air horn", "\uD83D\uDCEF"), DRUM("Ba dum tss", "\uD83E\uDD41"), DING("Ding", "\uD83D\uDECE\uFE0F"),
     WHOOSH("Whoosh", "\uD83D\uDCA8"), POP("Pop", "\uD83C\uDF7E"), SAD("Womp womp", "\uD83D\uDE1E"), LASER("Laser", "\uD83D\uDD2B"),
-    THUD("Thud", "\uD83E\uDEA8"), BEEP("Censor", "\uD83E\uDD2C"), SLIDE("Slide up", "\uD83C\uDFBA"), ZAP("Zap", "\u26A1");
+    THUD("Thud", "\uD83D\uDD28"), BEEP("Censor", "\uD83E\uDD2C"), SLIDE("Slide up", "\uD83C\uDFBA"), ZAP("Zap", "\u26A1");
 
     val sound: FloatArray by lazy {
         when (this) {

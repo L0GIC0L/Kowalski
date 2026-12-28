@@ -42,7 +42,6 @@ data class UiPrefs(
     val everyPhone: Boolean = false,
     val captions: Boolean = true,
     val sharp: Boolean = false,
-    val wifiOnly: Boolean = false,
 ) {
     val accentHue: Float get() = if (accent == AccentColor.CUSTOM) customHue else accent.hueShift
 }

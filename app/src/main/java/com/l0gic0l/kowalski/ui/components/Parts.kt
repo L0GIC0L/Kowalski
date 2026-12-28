@@ -43,6 +43,10 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.ui.compose.PlayerSurface
@@ -67,8 +71,18 @@ private val TURNS = listOf(0f, 150f, 60f, 230f, 100f, 300f, 190f, 30f)
 @Composable
 fun rememberPlace(projector: Projector?, running: Boolean = true): LongState {
     val place = remember(projector) { mutableLongStateOf(0) }
-    LaunchedEffect(projector, running) { if (projector != null) while (running) withFrameNanos { place.longValue = projector.position } }
+    LaunchedEffect(projector, running) { if (projector != null) while (running) withInfiniteAnimationFrameNanos { place.longValue = projector.position } }
     return place
+}
+
+/** A projector for one page. It stops when the app is left, and goes with the page. */
+@Composable
+fun rememberProjector(key: Any? = null): Projector {
+    val context = LocalContext.current
+    val projector = remember(key) { Projector(context) }
+    DisposableEffect(projector) { onDispose { projector.close() } }
+    LifecycleStartEffect(projector) { onStopOrDispose { projector.pause() } }
+    return projector
 }
 
 /** The picture of [projector] in its own proportions, with [over] on top of it. */
@@ -111,7 +125,7 @@ fun Face(face: String, seat: Int, size: androidx.compose.ui.unit.Dp = 56.dp, par
         val shapes = listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Cookie6Sided, MaterialShapes.Flower, MaterialShapes.Cookie7Sided, MaterialShapes.Cookie12Sided, MaterialShapes.Cookie4Sided)
         val shape = rememberMorphingShape(if (active) MaterialShapes.SoftBurst else shapes[Math.floorMod(seat, shapes.size)])
         Box(Modifier.fillMaxSize(if (part != null && part < 1f) 0.74f else 1f).background(if (active) c.strong else c.container, shape), contentAlignment = Alignment.Center) {
-            Text(face, fontSize = (size.value * 0.42f).sp, modifier = Modifier.semantics { contentDescription = "" })
+            Text(face, fontSize = (size.value * 0.42f).sp, modifier = Modifier.clearAndSetSemantics { })
         }
     }
 }
@@ -231,4 +245,12 @@ fun Empty(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, 
     Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
     Text(about, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     if (action != null) Button(onAction, shapes = ButtonDefaults.shapes()) { Text(action) }
+}
+
+/** Scrolls what has just opened into view, once it has unfolded. */
+@Composable
+fun Modifier.comesIntoView(): Modifier {
+    val way = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(way) { kotlinx.coroutines.delay(280); way.bringIntoView() }
+    return bringIntoViewRequester(way)
 }

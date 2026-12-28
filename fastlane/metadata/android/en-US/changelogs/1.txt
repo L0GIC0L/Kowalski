@@ -1,0 +1,7 @@
+The first version.
+
+- Shows for up to 8 phones on one Wi-Fi or hotspot, found by themselves, by code or by a square code
+- Clip maker for YouTube and videos of the phone, with automatic script, casting and voice removal, and presets to share
+- Read along, rewrite or improvise; by role, relay or chaos
+- 13 voice effects and 12 noises
+- A premiere on all phones at once, with cheers, votes and points

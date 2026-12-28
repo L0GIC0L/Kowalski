@@ -3,6 +3,7 @@ package com.l0gic0l.kowalski.clip
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -69,7 +70,7 @@ class Studio(private val context: Context) {
                             if (c.isActive) c.resumeWithException(Trouble(trouble, exportException))
                         }
                     })
-                    c.invokeOnCancellation { context.mainExecutor.execute { transformer.cancel() } }
+                    c.invokeOnCancellation { ContextCompat.getMainExecutor(context).execute { transformer.cancel() } }
                     transformer.start(what, draft.path)
                 }
                 to.delete()

@@ -46,6 +46,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
 
@@ -101,7 +102,7 @@ internal fun PageScaffold(
                 Spacer(Modifier.windowInsetsPadding(appBarInsets))
             } else if (large) {
                 MediumFlexibleTopAppBar(
-                    title = { Text(title, fontWeight = FontWeight.Bold) },
+                    title = { Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     subtitle = subtitle?.let { { Text(it) } },
                     navigationIcon = back,
                     actions = actions,
@@ -110,7 +111,7 @@ internal fun PageScaffold(
                     scrollBehavior = behaviour,
                 )
             } else {
-                TopAppBar(title = { Text(title, fontWeight = FontWeight.Bold) }, navigationIcon = back, actions = actions, windowInsets = appBarInsets, colors = none, scrollBehavior = behaviour)
+                TopAppBar(title = { Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = back, actions = actions, windowInsets = appBarInsets, colors = none, scrollBehavior = behaviour)
             }
             tabs?.invoke()
             }

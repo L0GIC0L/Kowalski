@@ -1,0 +1,89 @@
+package com.l0gic0l.kowalski.ui.dubs
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.l0gic0l.kowalski.data.*
+import com.l0gic0l.kowalski.ui.AppModel
+import com.l0gic0l.kowalski.ui.adaptive.*
+import com.l0gic0l.kowalski.ui.components.*
+import com.l0gic0l.kowalski.ui.expressive.*
+import com.l0gic0l.kowalski.ui.motion.*
+import com.l0gic0l.kowalski.ui.theme.*
+import androidx.compose.foundation.layout.Arrangement
+
+import android.os.Build
+import android.text.format.DateUtils
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.grid.items
+
+/** Every dub this phone has taken part in. */
+@Composable
+fun DubsScreen(model: AppModel, onStage: () -> Unit, onDub: (Dub) -> Unit) {
+    val dubs by model.shelf.dubs.collectAsStateWithLifecycle()
+    PageScaffold("Dubs", null) { m ->
+        LazyVerticalGrid(GridCells.Adaptive(168.dp), m.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (dubs.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Empty(Icons.Rounded.Movie, "No dubs yet", "Every finished show ends up here, on the phone of each player.", "To the stage", onStage) }
+            items(dubs, key = { it.id }) { d -> DubCard(model, d, Modifier.animateItem()) { onDub(d) } }
+        }
+    }
+}
+
+@Composable
+fun DubScreen(model: AppModel, id: String, onBack: () -> Unit) {
+    val dubs by model.shelf.dubs.collectAsStateWithLifecycle()
+    val dub = dubs.firstOrNull { it.id == id }
+    if (dub == null) { LaunchedEffect(Unit) { onBack() }; return }
+    val projector = rememberProjector()
+    LaunchedEffect(projector) { projector.load(model.shelf.video(dub)); projector.play() }
+    val place = rememberPlace(projector)
+    // Read with the place, which moves as long as there is something to see.
+    val playing by remember { derivedStateOf { place.longValue; projector.player.isPlaying } }
+    var deleting by remember { mutableStateOf(false) }
+    PageScaffold(dub.title, onBack, subtitle = DateUtils.getRelativeTimeSpanString(dub.made).toString()) { m ->
+        Halves(m, picture = {
+            Picture(projector, Modifier.fillMaxWidth())
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilledIconButton({ if (projector.player.isPlaying) projector.pause() else projector.play() }, modifier = Modifier.size(52.dp), shapes = IconButtonDefaults.shapes()) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play") }
+                Slider(place.longValue.toFloat().coerceIn(0f, dub.length.toFloat().coerceAtLeast(1f)), { projector.seek(it.toLong()) }, Modifier.weight(1f).semantics { contentDescription = "Place in the dub" }, valueRange = 0f..dub.length.toFloat().coerceAtLeast(1f))
+                Text(clock(dub.length))
+            }
+        }, controls = {
+            if (dub.cast.isNotEmpty()) Panel { Text("Voices", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); for (c in dub.cast) Text(c, style = MaterialTheme.typography.titleMedium) }
+            Button({ model.shareDub(dub) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Rounded.Share, null); Spacer(Modifier.width(8.dp)); Text("Share") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (Build.VERSION.SDK_INT >= 29) FilledTonalButton({ model.saveDub(dub) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Gallery") }
+                FilledTonalButton({ deleting = true }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Delete") }
+            }
+        })
+    }
+    if (deleting) AlertDialog({ deleting = false }, title = { Text("Delete this dub?") }, text = { Text("The other players keep theirs.") }, confirmButton = { TextButton({ deleting = false; model.shelf.delete(dub) }) { Text("Delete") } }, dismissButton = { TextButton({ deleting = false }) { Text("Keep") } })
+}

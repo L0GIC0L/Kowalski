@@ -99,7 +99,8 @@ class RoomTest {
         h.until { !it.player(g.me)!!.here }
         h.until { it.player(g.me)!!.here }
         assertEquals("with the same lines", mine, g.until { it.player(g.me)!!.here }.linesOf(g.me))
-        assertNull(g.trouble.value)
+        // The host knows a moment before the guest does.
+        runBlocking { withTimeout(5_000) { g.trouble.first { it == null } } }
     }
 
     @Test fun kickedMeansOut() {

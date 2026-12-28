@@ -210,6 +210,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         tell("Saved to Movies/Kowalski")
     }
 
+    // Looking after the app
+
+    fun updateYouTube() = attempt("The update") { tell("Fetching the newest yt-dlp"); tell("yt-dlp is now ${app.youtube.update()}") }
+    fun shareLog() = attempt("Sharing") { send(shared("Kowalski log.txt") { it.writeText(Journal.text()) }, "text/plain") }
+
     // Shows
 
     private val playing = MutableStateFlow<Session?>(null)
