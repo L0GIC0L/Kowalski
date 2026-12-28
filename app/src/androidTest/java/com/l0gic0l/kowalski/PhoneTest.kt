@@ -114,11 +114,11 @@ class PhoneTest {
                 host.ask(Ask.Start(7, host.now()))
                 withTimeout(10_000) { guest.show.first { it?.phase == Phase.RECORD } }
                 a.video.first { it != null }; b.video.first { it != null }
-                for (s in listOf(a, b)) {
+                for (n in 1..20) for (s in listOf(a, b)) {
                     s.record()
                     val booth = s.idle()
                     assertNull(booth.trouble)
-                    assertEquals(1, booth.recorded.size)
+                    assertEquals("$n", 1, booth.recorded.size)
                 }
                 a.drop(Pad.HORN)
                 a.listen()

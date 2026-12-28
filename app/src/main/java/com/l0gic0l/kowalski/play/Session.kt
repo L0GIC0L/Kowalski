@@ -247,6 +247,7 @@ class Session(
                     if (now - began > (to - lead + 15_000) * 1_000_000) break
                 }
                 val end = projector.position
+                Journal.note("Session", "Recorded $from to $to and ended at $end after ${(System.nanoTime() - began) / 1_000_000} ms from $lead, over ${projector.ended}, asked ${asked.value}")
                 heard = withContext(Dispatchers.IO) { m.stop(seen) }
                 projector.pause()
                 val got = lines.filter { it.from < end }
