@@ -1,0 +1,70 @@
+package com.l0gic0l.kowalski.data
+
+import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+
+/** A finished dub. */
+@Serializable
+data class Dub(val id: String, val title: String, val cast: List<String> = emptyList(), val made: Long = 0, val length: Long = 0)
+
+/** The clips and dubs on the phone. Each has a folder of its own with everything that belongs to it. */
+class Shelf(private val clipsAt: File, private val dubsAt: File, /** Holds the pictures of clips that only came along with a room. */ private val guestsAt: File) {
+    private val clipList = MutableStateFlow(read(clipsAt, "clip.json", Clip.serializer()).filter { video(it).exists() }.sortedByDescending { it.made })
+    val clips: StateFlow<List<Clip>> = clipList.asStateFlow()
+    private val dubList = MutableStateFlow(read(dubsAt, "dub.json", Dub.serializer()).filter { video(it).exists() }.sortedByDescending { it.made })
+    val dubs: StateFlow<List<Dub>> = dubList.asStateFlow()
+
+    private fun <T> read(folder: File, name: String, kind: KSerializer<T>): List<T> =
+        folder.listFiles().orEmpty().mapNotNull { f -> runCatching { AppJson.decodeFromString(kind, File(f, name).readText()) }.getOrNull() }
+
+    fun folder(clip: Clip) = File(clipsAt, safe(clip.id))
+    fun video(clip: Clip) = File(folder(clip), "clip.mp4")
+    /** The sound without its voices. */
+    fun bed(clip: Clip) = File(folder(clip), "bed.m4a")
+    fun poster(clip: Clip) = File(folder(clip), "poster.jpg")
+    fun clip(id: String): Clip? = clips.value.firstOrNull { it.id == id }
+
+    /** Pictures that are on the phone already for this very piece of video. */
+    fun footage(clip: Clip): File? = clips.value.firstOrNull { it.footage == clip.footage && video(it).exists() }?.let(::video) ?: guest(clip).takeIf { it.exists() }
+    fun guest(clip: Clip) = File(guestsAt, "${safe(clip.footage)}.mp4")
+    /** Keeps the newest few of the videos that rooms have brought. */
+    fun trimGuests() { guestsAt.listFiles().orEmpty().sortedByDescending { it.lastModified() }.drop(6).forEach { it.delete() } }
+
+    fun save(clip: Clip) {
+        val tidy = clip.tidy()
+        File(folder(tidy), "clip.json").replaceText(AppJson.encodeToString(Clip.serializer(), tidy))
+        clipList.update { all -> (all.filter { it.id != tidy.id } + tidy).sortedByDescending { it.made } }
+    }
+
+    fun delete(clip: Clip) {
+        clipList.update { all -> all.filter { it.id != clip.id } }
+        folder(clip).deleteRecursively()
+    }
+
+    fun folder(dub: Dub) = File(dubsAt, safe(dub.id))
+    fun video(dub: Dub) = File(folder(dub), "dub.mp4")
+    fun poster(dub: Dub) = File(folder(dub), "poster.jpg")
+
+    /** Takes over the finished [file]. */
+    fun add(dub: Dub, file: File, poster: File? = null) {
+        val to = video(dub)
+        to.parentFile?.mkdirs()
+        file.copyTo(to, overwrite = true)
+        if (poster?.exists() == true) poster.copyTo(poster(dub), overwrite = true)
+        File(folder(dub), "dub.json").replaceText(AppJson.encodeToString(Dub.serializer(), dub))
+        dubList.update { all -> (all.filter { it.id != dub.id } + dub).sortedByDescending { it.made } }
+    }
+
+    fun delete(dub: Dub) {
+        dubList.update { all -> all.filter { it.id != dub.id } }
+        folder(dub).deleteRecursively()
+    }
+
+    /** Ids can come from other phones, and must never lead out of a folder. */
+    private fun safe(id: String) = id.filter { it.isLetterOrDigit() || it == '-' }.take(64).ifEmpty { "x" }
+}

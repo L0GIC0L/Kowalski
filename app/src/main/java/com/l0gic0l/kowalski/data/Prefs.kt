@@ -1,0 +1,68 @@
+package com.l0gic0l.kowalski.data
+
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.Serializable
+
+/** When the sound of the clip is heard while the microphone is on. */
+enum class Guide(val label: String) { HEADPHONES("Headphones"), ALWAYS("Always"), NEVER("Never") }
+
+/** Everything that is set in Settings. */
+@Serializable
+data class UiPrefs(
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true,
+    val pureBlack: Boolean = false,
+    val accent: AccentColor = AccentColor.PURPLE,
+    val customHue: Float = 50f,
+    val palette: PaletteStyle = PaletteStyle.VIBRANT,
+    val contrast: Contrast = Contrast.NORMAL,
+    val corners: Corners = Corners.ROUND,
+    val iconShape: IconShape = IconShape.MIXED,
+    val backdrop: Backdrop = Backdrop.SHAPES,
+    val motion: MotionStyle = MotionStyle.BOUNCY,
+    val motionSpeed: MotionSpeed = MotionSpeed.NORMAL,
+    val transition: ScreenTransition = ScreenTransition.GROW,
+    val reduceMotion: Boolean = false,
+    val haptics: HapticStrength = HapticStrength.LIGHT,
+
+    /** Who the person is to the others, and the secret by which a host knows them again. */
+    val name: String = "",
+    val face: String = "\uD83D\uDC27",
+    val key: String = "",
+
+    val guide: Guide = Guide.HEADPHONES,
+    /** Moves everything that is recorded, in ms, for headphones that are late. */
+    val nudge: Int = 0,
+    /** The sound of the finished dub comes from every phone, and not from the host's alone. */
+    val everyPhone: Boolean = false,
+    val captions: Boolean = true,
+    val sharp: Boolean = false,
+    val wifiOnly: Boolean = false,
+) {
+    val accentHue: Float get() = if (accent == AccentColor.CUSTOM) customHue else accent.hueShift
+}
+
+/** A file with JSON in it that is either the old one or the new one, never half of one. */
+fun File.replaceText(text: String) {
+    parentFile?.mkdirs()
+    val draft = File(parentFile, "$name.new")
+    draft.writeText(text)
+    if (!draft.renameTo(this)) { delete(); draft.renameTo(this) }
+}
+
+class Prefs(private val file: File) {
+    private val all = MutableStateFlow(runCatching { AppJson.decodeFromString(UiPrefs.serializer(), file.readText()) }.getOrDefault(UiPrefs()).let { if (it.key.isEmpty()) it.copy(key = UUID.randomUUID().toString()) else it })
+    val state: StateFlow<UiPrefs> = all.asStateFlow()
+    val now: UiPrefs get() = all.value
+
+    init { save() }
+
+    fun change(f: UiPrefs.() -> UiPrefs) { all.update { it.f() }; save() }
+
+    private fun save() { runCatching { file.replaceText(AppJson.encodeToString(UiPrefs.serializer(), now)) } }
+}

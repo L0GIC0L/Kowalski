@@ -1,0 +1,135 @@
+package com.l0gic0l.kowalski.game
+
+import com.l0gic0l.kowalski.data.Clip
+import com.l0gic0l.kowalski.data.Line
+import com.l0gic0l.kowalski.sound.Effect
+import kotlin.random.Random
+
+/** The rules of the game, as changes from one state of a show to the next. */
+object Referee {
+    const val VOTE_POINTS = 100
+    const val CHEER_POINTS = 5
+    /** Cheers beyond this many bring no more points. */
+    const val MOST_CHEERS = 20
+    private const val LONGEST_LINE = 200
+
+    fun join(s: Show, id: String, name: String, face: String): Show {
+        val known = s.player(id)
+        val tidy = name.trim().take(20).ifEmpty { "Player" }
+        if (known != null) return s.copy(players = s.players.map { if (it.id == id) it.copy(name = tidy, face = face.take(16), here = true) else it })
+        if (!room(s, id)) return s
+        val seat = (0 until Show.MOST_PLAYERS).first { n -> s.players.none { it.seat == n } }
+        return s.copy(players = s.players + Player(id, tidy, face.take(16), seat))
+    }
+
+    fun room(s: Show, id: String): Boolean = s.player(id) != null || !s.locked && s.players.size < Show.MOST_PLAYERS
+
+    fun leave(s: Show, id: String, now: Long): Show {
+        // Between two rounds nobody misses them. During one their lines stay theirs, in case they come back.
+        val left = if (s.phase == Phase.LOBBY || s.phase == Phase.RESULTS) s.copy(players = s.players.filter { it.id != id }, claims = s.claims.filterValues { it != id }) else s.copy(players = s.players.map { if (it.id == id) it.copy(here = false) else it })
+        return onward(left, now)
+    }
+
+    /** The show after [from] asked for [ask]; the same one if they may not, or if it makes no sense now. */
+    fun after(s: Show, from: String, ask: Ask, now: Long): Show {
+        val me = s.player(from) ?: return s
+        fun mine(f: Player.() -> Player) = s.copy(players = s.players.map { if (it.id == from) it.f() else it })
+        if (ask is Ask.Lead && from != s.host) return s
+        return when (ask) {
+            is Ask.Claim -> if (s.phase != Phase.LOBBY || ask.role !in s.clip?.roles.orEmpty().indices) s
+                else if (ask.on) (if (s.claims[ask.role] == null) s.copy(claims = s.claims + (ask.role to from)) else s) else if (s.claims[ask.role] == from) s.copy(claims = s.claims - ask.role) else s
+            is Ask.Part -> if (ask.footage != s.clip?.footage) s else mine { copy(part = ask.part.coerceIn(0f, 1f), trouble = ask.trouble?.take(200)) }
+            is Ask.Write -> if (s.phase != Phase.WRITE || s.cast[ask.line] != from) s else s.copy(words = s.words + (ask.line to ask.text.replace('\n', ' ').take(LONGEST_LINE)))
+            is Ask.Done -> if (s.phase != Phase.WRITE && s.phase != Phase.RECORD || s.working.none { it.id == from }) s else onward(mine { copy(done = ask.on, timing = if (s.phase == Phase.RECORD) ask.timing.coerceIn(0, 100) else timing) }, now)
+            is Ask.Vote -> if (s.phase != Phase.VOTE || ask.player == from || s.player(ask.player) == null) s else onward(s.copy(votes = s.votes + (from to ask.player)), now)
+            is Ask.Cheer -> if (s.phase != Phase.SCREEN || ask.player == null || ask.player == me.id || s.player(ask.player) == null) s else s.copy(cheers = s.cheers + (ask.player to (s.cheers[ask.player] ?: 0) + 1))
+            is Ask.Pick -> if (s.phase != Phase.LOBBY) s else s.copy(clip = ask.clip?.tidy(), bed = ask.bed, claims = if (ask.clip?.id == s.clip?.id) s.claims.filterKeys { it in ask.clip?.roles.orEmpty().indices } else emptyMap(), players = if (ask.clip?.footage == s.clip?.footage) s.players else s.players.map { it.copy(part = 0f, trouble = null) })
+            is Ask.Set -> if (s.phase != Phase.LOBBY) s else s.copy(rules = ask.rules.copy(minutes = ask.rules.minutes.coerceIn(0, 15)))
+            is Ask.Start -> start(s, ask.seed, now)
+            is Ask.Next -> when (s.phase) {
+                Phase.LOBBY, Phase.RESULTS -> s
+                Phase.WRITE -> record(s, now)
+                Phase.RECORD -> if (s.working.none { it.done }) s else s.copy(phase = Phase.MIX, until = null)
+                Phase.MIX -> s
+                Phase.SCREEN -> vote(s)
+                Phase.VOTE -> results(s)
+            }
+            is Ask.Mixed -> if (s.phase != Phase.MIX) s else if (ask.trouble != null) s.copy(trouble = ask.trouble) else s.copy(phase = Phase.SCREEN, trouble = null, cue = null)
+            is Ask.Play -> if (s.phase != Phase.SCREEN && s.phase != Phase.VOTE && s.phase != Phase.RESULTS) s else s.copy(cue = ask.cue)
+            is Ask.Kick -> if (ask.player == s.host) s else onward(s.copy(players = s.players.filter { it.id != ask.player }, claims = s.claims.filterValues { it != ask.player }), now)
+            is Ask.Lock -> s.copy(locked = ask.on)
+            Ask.Lobby -> s.copy(phase = Phase.LOBBY, cast = emptyMap(), words = emptyMap(), surprise = emptyMap(), votes = emptyMap(), cheers = emptyMap(), claims = emptyMap(), cue = null, until = null, trouble = null, players = s.players.filter { it.here }.map { it.copy(done = false, gained = 0, timing = 0) })
+        }
+    }
+
+    fun canStart(s: Show): Boolean = s.phase == Phase.LOBBY && s.clip != null && s.clip.parts.isNotEmpty() && s.present.isNotEmpty() && s.present.all { it.ready }
+
+    private fun start(s: Show, seed: Long, now: Long): Show {
+        if (!canStart(s)) return s
+        val random = Random(seed)
+        val clip = s.clip!!
+        val cast = cast(clip, s.present.map { it.id }, s.claims, s.rules.casting, random)
+        val surprise = if (s.rules.effects == EffectMode.SURPRISE) clip.parts.filter { random.nextInt(100) < 45 }.associate { it.id to Effect.real.random(random) } else emptyMap()
+        val ready = s.copy(cast = cast, surprise = surprise, words = emptyMap(), votes = emptyMap(), cheers = emptyMap(), cue = null, trouble = null, round = s.round + 1, players = s.players.map { it.copy(done = false, gained = 0, timing = 0) })
+        return if (s.rules.script == ScriptMode.REWRITE) ready.copy(phase = Phase.WRITE, until = deadline(s, now)) else record(ready, now)
+    }
+
+    private fun deadline(s: Show, now: Long) = if (s.rules.minutes > 0) now + s.rules.minutes * 60_000L else null
+
+    private fun record(s: Show, now: Long) = s.copy(phase = Phase.RECORD, until = deadline(s, now), players = s.players.map { it.copy(done = false) })
+
+    /** The next phase, once nobody has to be waited for. */
+    private fun onward(s: Show, now: Long): Show = when (s.phase) {
+        Phase.WRITE -> if (s.working.isNotEmpty() && s.waiting.isEmpty()) record(s, now) else s
+        Phase.RECORD -> if (s.working.isNotEmpty() && s.waiting.isEmpty()) s.copy(phase = Phase.MIX, until = null) else s
+        Phase.VOTE -> if (s.present.all { it.id in s.votes }) results(s) else s
+        else -> s
+    }
+
+    /** With fewer than three there is nobody to choose between. */
+    private fun vote(s: Show) = if (s.present.size >= 3 && s.cast.values.toSet().size >= 2) s.copy(phase = Phase.VOTE) else results(s)
+
+    private fun results(s: Show): Show = s.copy(phase = Phase.RESULTS, players = s.players.map { p ->
+        val gained = if (p.id in s.cast.values) s.votes.values.count { it == p.id } * VOTE_POINTS + (s.cheers[p.id] ?: 0).coerceAtMost(MOST_CHEERS) * CHEER_POINTS + p.timing else 0
+        p.copy(gained = gained, points = p.points + gained)
+    })
+
+    /** Gives every line to somebody, so that all have about as much to say and nobody is left out while there are lines. */
+    fun cast(clip: Clip, players: List<String>, claims: Map<Int, String>, how: Casting, random: Random): Map<Int, String> {
+        val lines = clip.parts
+        if (players.isEmpty() || lines.isEmpty()) return emptyMap()
+        val order = players.shuffled(random)
+        val cast = HashMap<Int, String>()
+        when (how) {
+            Casting.RELAY -> lines.forEachIndexed { i, l -> cast[l.id] = order[(i.toLong() * minOf(order.size, lines.size) / lines.size).toInt()] }
+            Casting.CHAOS -> lines.shuffled(random).forEachIndexed { i, l -> cast[l.id] = order[i % order.size] }
+            Casting.ROLES -> {
+                val time = order.associateWithTo(LinkedHashMap()) { 0L }
+                fun give(l: Line, to: String) { cast[l.id]?.let { time[it] = time.getValue(it) - (l.to - l.from) }; cast[l.id] = to; time[to] = time.getValue(to) + l.to - l.from }
+                val roles = lines.groupBy { it.role }.toList().sortedByDescending { (_, all) -> all.sumOf { it.to - it.from } }
+                val (asked, open) = roles.partition { claims[it.first] in players }
+                for ((role, all) in asked) all.forEach { give(it, claims.getValue(role)) }
+                // The longest roles go first, each to whoever has the least to say.
+                for ((_, all) in open) { val to = time.minBy { it.value }.key; all.forEach { give(it, to) } }
+                // Whoever has nothing shares the lines of the one with the most of them.
+                for (p in order.filter { p -> cast.values.none { it == p } }) {
+                    val (_, most) = lines.groupBy { cast.getValue(it.id) }.maxBy { it.value.size }.toPair()
+                    if (most.size < 2) break
+                    most.filterIndexed { i, _ -> i % 2 == 1 }.forEach { give(it, p) }
+                }
+            }
+        }
+        return cast
+    }
+
+    /** Small honors for the end of a round, by player. */
+    fun awards(s: Show): List<Pair<String, String>> = buildList {
+        val dubbed = s.players.filter { it.id in s.cast.values }
+        if (dubbed.size < 2) return@buildList
+        fun best(title: String, of: (Player) -> Int) { val top = dubbed.maxOf(of); val who = dubbed.filter { of(it) == top }; if (top > 0 && who.size == 1) add(title to who[0].id) }
+        best("\uD83C\uDFC6 Best performance") { p -> s.votes.values.count { it == p.id } }
+        best("\uD83D\uDC4F Crowd favorite") { s.cheers[it.id] ?: 0 }
+        best("\u23F1\uFE0F Best timing") { it.timing }
+        best("\uD83D\uDCAC Most to say") { p -> (s.linesOf(p.id).sumOf { it.to - it.from } / 100).toInt() }
+    }
+}

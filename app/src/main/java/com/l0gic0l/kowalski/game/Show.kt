@@ -1,0 +1,107 @@
+package com.l0gic0l.kowalski.game
+
+import com.l0gic0l.kowalski.data.Clip
+import com.l0gic0l.kowalski.data.Line
+import com.l0gic0l.kowalski.sound.Effect
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** Where a show stands. */
+enum class Phase { LOBBY, WRITE, RECORD, MIX, SCREEN, VOTE, RESULTS }
+
+/** Who dubs what. */
+enum class Casting(val label: String, val about: String) {
+    ROLES("By role", "Everyone plays characters"),
+    RELAY("Relay", "The clip is passed on from one to the next"),
+    CHAOS("Chaos", "Every line goes to somebody by chance"),
+}
+
+enum class ScriptMode(val label: String, val about: String) {
+    CAPTIONS("Read along", "Everyone reads the original words"),
+    REWRITE("Rewrite", "Everyone writes new words for their own lines first"),
+    IMPROVISE("Improvise", "No words at all, only when to speak"),
+}
+
+enum class EffectMode(val label: String, val about: String) {
+    OWN("Your choice", "Everyone picks the effects of their voice"),
+    SURPRISE("Surprise", "Some lines get an effect that nobody knows of before the screening"),
+    OFF("Off", "Voices stay as they are"),
+}
+
+@Serializable
+data class Rules(val casting: Casting = Casting.ROLES, val script: ScriptMode = ScriptMode.CAPTIONS, val effects: EffectMode = EffectMode.OWN, /** Minutes for writing and for recording; 0 for as long as it takes. */ val minutes: Int = 0)
+
+@Serializable
+data class Player(
+    val id: String, val name: String, val face: String, /** Its place in the room, which gives it a color. */ val seat: Int, val here: Boolean = true,
+    /** How much of the clip is on their phone, from 0 to 1. */ val part: Float = 0f, val trouble: String? = null,
+    /** Done with what this phase asks of them. */ val done: Boolean = false,
+    val points: Int = 0, val gained: Int = 0, val timing: Int = 0,
+) { val ready: Boolean get() = part >= 1f }
+
+/** Playing the dub on all phones at once: at the host's time [at], in ms, it is at [from]. */
+@Serializable
+data class Cue(val at: Long, val from: Long, val on: Boolean)
+
+/** Everything about a show that all phones have to agree on. The host has the only true one and sends it whole after each change. */
+@Serializable
+data class Show(
+    val name: String,
+    val host: String,
+    val players: List<Player> = emptyList(),
+    val clip: Clip? = null,
+    /** Whether the host has the clip's sound without voices. */
+    val bed: Boolean = false,
+    val rules: Rules = Rules(),
+    val phase: Phase = Phase.LOBBY,
+    /** The roles that somebody has asked for. */
+    val claims: Map<Int, String> = emptyMap(),
+    /** Who dubs which line. */
+    val cast: Map<Int, String> = emptyMap(),
+    /** New words for lines. */
+    val words: Map<Int, String> = emptyMap(),
+    val surprise: Map<Int, Effect> = emptyMap(),
+    val votes: Map<String, String> = emptyMap(),
+    val cheers: Map<String, Int> = emptyMap(),
+    /** Counts the clips played, and names the files of each. */
+    val round: Int = 0,
+    val cue: Cue? = null,
+    /** The host's time by which the phase should be over. */
+    val until: Long? = null,
+    val locked: Boolean = false,
+    /** What went wrong on the host's side. */
+    val trouble: String? = null,
+) {
+    fun player(id: String?): Player? = players.firstOrNull { it.id == id }
+    val present: List<Player> get() = players.filter { it.here }
+    fun linesOf(id: String): List<Line> = clip?.parts.orEmpty().filter { cast[it.id] == id }
+    fun textOf(line: Line): String = words[line.id] ?: line.text
+    /** Players who have something to do in this round. */
+    val working: List<Player> get() = present.filter { p -> cast.values.any { it == p.id } }
+    val waiting: List<Player> get() = working.filter { !it.done }
+
+    companion object { const val MOST_PLAYERS = 8 }
+}
+
+/** What a player wants. Only the host's own phone may send those of [Lead]. */
+@Serializable
+sealed interface Ask {
+    @Serializable @SerialName("claim") data class Claim(val role: Int, val on: Boolean) : Ask
+    @Serializable @SerialName("part") data class Part(val footage: String, val part: Float, val trouble: String? = null) : Ask
+    @Serializable @SerialName("write") data class Write(val line: Int, val text: String) : Ask
+    @Serializable @SerialName("done") data class Done(val on: Boolean, val timing: Int = 0) : Ask
+    @Serializable @SerialName("vote") data class Vote(val player: String) : Ask
+    @Serializable @SerialName("cheer") data class Cheer(val emoji: String, /** Whose line was playing. */ val player: String? = null) : Ask
+
+    sealed interface Lead : Ask
+    @Serializable @SerialName("pick") data class Pick(val clip: Clip?, val bed: Boolean) : Lead
+    @Serializable @SerialName("rules") data class Set(val rules: Rules) : Lead
+    @Serializable @SerialName("start") data class Start(val seed: Long, val now: Long) : Lead
+    /** Goes on without waiting for whoever is not done. */
+    @Serializable @SerialName("next") data class Next(val now: Long) : Lead
+    @Serializable @SerialName("mixed") data class Mixed(val trouble: String? = null) : Lead
+    @Serializable @SerialName("play") data class Play(val cue: Cue?) : Lead
+    @Serializable @SerialName("kick") data class Kick(val player: String) : Lead
+    @Serializable @SerialName("lock") data class Lock(val on: Boolean) : Lead
+    @Serializable @SerialName("lobby") data object Lobby : Lead
+}
