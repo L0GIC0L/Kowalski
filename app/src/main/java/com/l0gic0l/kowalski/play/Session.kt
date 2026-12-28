@@ -238,7 +238,12 @@ class Session(
                 m.start()
                 projector.play()
                 val began = System.nanoTime()
-                while (projector.position < to && !projector.ended && !asked.value) {
+                // The place in the clip is measured by the sound that is played, and just after the start that can be far off
+                // for a moment. No clip runs faster than the clock, so before this time a place at the end is not believed.
+                val soonest = began + (to - lead - 300) * 1_000_000
+                var jumped = false
+                fun over() = projector.position >= to && (System.nanoTime() >= soonest).also { if (!it && !jumped) { jumped = true; Journal.note("Session", "The place jumped to ${projector.position}") } }
+                while (!over() && !projector.ended && !asked.value) {
                     delay(20)
                     val now = System.nanoTime()
                     val at = projector.position
