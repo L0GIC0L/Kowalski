@@ -291,7 +291,15 @@ class PhoneTest {
         }
         val field = find("field") { it.isEditable }
         android.util.Log.i("PhoneTest", "In front: " + shell("dumpsys window").lines().filter { "mCurrentFocus" in it })
-        field.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Evil laugh") })
+        // The field may have been drawn anew since it was found. Then the text goes nowhere, and Android says so here.
+        var typed = field
+        for (turn in 1..20) {
+            val taken = typed.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Evil laugh") })
+            Thread.sleep(500)
+            typed = find("field") { it.isEditable }
+            android.util.Log.i("PhoneTest", "Typed, turn $turn: taken $taken, now '${typed.text}'")
+            if (typed.text?.toString() == "Evil laugh") break
+        }
         find("name in the field") { it.isEditable && it.text?.toString() == "Evil laugh" }
         find("button") { it.isClickable && all(it).any { n -> n.text?.toString() == "Keep" } }.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
         repeat(50) { if (got.get() == null) Thread.sleep(100) }
