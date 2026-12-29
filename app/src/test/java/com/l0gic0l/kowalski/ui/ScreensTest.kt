@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -149,8 +150,66 @@ class ScreensTest {
         tab("Clips"); shot("clips")
         tab("Dubs"); shot("dubs")
         tab("Settings"); shot("settings")
+        rule.onNodeWithText("Recording").performClick(); shot("settings-recording")
+        rule.onNodeWithText("Try effects at once").performClick()
+        assertTrue(!app.prefs.now.tryEffects)
+        rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Finished dubs").performScrollTo().performClick(); shot("settings-dubs")
+        rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Search settings").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("Search settings").performTextInput("bluetooth"); shot("settings-search")
+        rule.onNodeWithText("Move every recording").assertExists()
+        rule.onNodeWithContentDescription("Close search").performClick(); rule.waitForIdle()
         tab("Clips"); rule.onNodeWithText("New clip", useUnmergedTree = true).performClick(); shot("add")
         rule.onNodeWithText("Good to dub").assertExists()
+    }
+
+    @Test fun `every setting is found`() {
+        val pages = com.l0gic0l.kowalski.ui.settings.settingsPages(app.prefs.now, model, com.l0gic0l.kowalski.clip.Tool.entries.toSet(), "Dubs")
+        fun find(words: String) = com.l0gic0l.kowalski.ui.settings.findSettings(pages, words)
+        for (p in pages) for (r in p.groups.flatMap { it.rows }) assertTrue(r.title, find(r.title).any { (page, rows) -> page === p && r in rows })
+        assertEquals(listOf("Look"), find("accent colour").map { it.first.title })
+        assertEquals(listOf("Finished dubs"), find("subtitles").map { it.first.title })
+        assertTrue(find("no such thing").isEmpty())
+    }
+
+    @Test @Config(qualifiers = "w900dp-h700dp-xhdpi") fun `settings lie beside each other on a wide screen`() {
+        show(); tab("Settings"); shot("wide-settings")
+        rule.onNodeWithText("Hear the clip while you record").assertExists()
+        rule.onNodeWithText("Look").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Accent color").assertExists()
+        shot("wide-settings-look")
+    }
+
+    @Test fun `suggestions of guests`() {
+        fill()
+        val wish = clip.copy(id = "w", title = "Two cats discuss the weather", link = "https://www.youtube.com/watch?v=abcdefghijk")
+        play(room(Phase.LOBBY, 0).copy(wishes = mapOf("p1" to wish)))
+        rule.onNodeWithText("Two cats discuss the weather").performScrollTo()
+        shot("lobby-wish")
+        rule.onNodeWithText("From Milo").assertExists()
+        rule.onNodeWithText("Play").assertIsEnabled()
+    }
+
+    @Test fun `a guest suggests a clip`() {
+        fill()
+        val seat = play(room(Phase.LOBBY, 0), hosting = false)
+        rule.onNodeWithText("Suggest a clip").performScrollTo()
+        shot("lobby-guest")
+        rule.runOnUiThread { seat.show.value = seat.show.value!!.copy(wishes = mapOf(seat.me to clip.copy(title = "Mine"))) }
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Take your suggestion back").performScrollTo().performClick()
+        assertTrue(seat.asked.any { it == Ask.Wish(null) })
+    }
+
+    @Test fun `words on a dub`() {
+        val file = File(app.cacheDir, "dub").apply { writeText("x") }
+        model.shelf.add(Dub("d2", "Penguins argue over a pebble", listOf("\uD83D\uDC27 Ada"), System.currentTimeMillis(), 28_000, listOf(com.l0gic0l.kowalski.data.Caption(0, 4_000, "Excuse me, that is my pebble, and I have been looking for it since Tuesday.", 0), com.l0gic0l.kowalski.data.Caption(1_000, 3_000, "Prove it!", 1))), file)
+        app.prefs.change { copy(subtitles = true) }
+        show(); tab("Dubs"); rule.onNodeWithText("Penguins argue over a pebble").performClick()
+        shot("dub-words")
+        rule.onNodeWithText("Words on the video").performScrollTo().performClick()
+        assertTrue(!app.prefs.now.subtitles)
     }
 
     @Test fun `every tab when empty and dark`() {
@@ -337,6 +396,13 @@ class ScreensTest {
         rule.onAllNodesWithText("Giant").onFirst().performClick()
         rule.waitForIdle()
         assertEquals(mapOf(3 to com.l0gic0l.kowalski.sound.Effect.GIANT), session!!.booth.value.effects)
+        rule.onNodeWithContentDescription("Pitch of your voice").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(4f) }
+        rule.waitForIdle()
+        assertEquals(mapOf(3 to 4), session!!.booth.value.pitches)
+        rule.onNodeWithText("4 semitones higher").assertExists()
+        shot("booth-pitch")
+        rule.onNodeWithText("Use this voice for all 2 lines").performScrollTo().performClick()
+        assertEquals(mapOf(0 to 4, 3 to 4), session!!.booth.value.pitches)
         rule.onNodeWithText("Noises, timing and more").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Boing").performScrollTo().performClick()

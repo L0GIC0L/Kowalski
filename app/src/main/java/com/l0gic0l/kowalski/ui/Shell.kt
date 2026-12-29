@@ -1,5 +1,17 @@
 package com.l0gic0l.kowalski.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.key
+import com.l0gic0l.kowalski.ui.adaptive.splitAt
+import com.l0gic0l.kowalski.ui.adaptive.currentFold
+import com.l0gic0l.kowalski.ui.settings.SETTINGS_FIRST
+import com.l0gic0l.kowalski.ui.settings.SettingsPageScreen
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.l0gic0l.kowalski.Backstage
@@ -105,6 +117,8 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
     val messages = remember { SnackbarHostState() }
     val motion = rememberScreenMotion(prefs.transition)
     val session by model.session.collectAsStateWithLifecycle()
+    // The page of Settings that is open.
+    var setting by rememberSaveable { mutableStateOf<String?>(null) }
     var profile by rememberSaveable { mutableStateOf(prefs.name.isEmpty()) }
     // A clip can be made while a room waits for it. The show then stands back for as long as that takes.
     var aside by rememberSaveable { mutableStateOf(false) }
@@ -130,7 +144,8 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
 
     val room = LocalRoom.current
     val wide = room == Room.RAIL || room == Room.PAIR || room == Room.BOOK
-    fun go(t: Tab) = nav.toTab(t.route, t == tab)
+    val pair = room == Room.PAIR || room == Room.BOOK
+    fun go(t: Tab) { if (t == Tab.SETTINGS && t == tab) setting = null; nav.toTab(t.route, t == tab) }
     val drift by animateFloatAsState(if ((route ?: "stage") == "stage") 1f else 0f, tween(220), label = "backdrop")
     val s = session
     Box(Modifier.fillMaxSize()) {
@@ -149,7 +164,12 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
                                 screen("stage", gesture, motion) { StageScreen(model, onClips = { go(Tab.CLIPS) }, onRequest = ::request, onAdd = ::add, onClip = ::edit) { nav.navigate("dub/${it.id}") } }
                                 screen("clips", gesture, motion) { ClipsScreen(model, ::add) { nav.navigate("clip/${it.id}") { launchSingleTop = true } } }
                                 screen("dubs", gesture, motion) { DubsScreen(model, { go(Tab.STAGE) }) { nav.navigate("dub/${it.id}") { launchSingleTop = true } } }
-                                screen("settings", gesture, motion) { SettingsScreen(model) }
+                                screen("settings", gesture, motion) {
+                                    // Beside the list there is always a page.
+                                    val page = setting ?: if (pair) SETTINGS_FIRST else null
+                                    BackHandler(setting != null) { setting = null }
+                                    ListAndPage(page, pair, { SettingsScreen(model, page.takeIf { pair }, setting == null || pair) { setting = it } }) { id -> SettingsPageScreen(model, id, if (pair) null else ({ setting = null })) }
+                                }
                                 screen("add", gesture, motion) { e -> AddScreen(model, { if (e.resumed) nav.popBackStack() }, ::request) { clip -> if (aside) { model.choose(clip); nav.popBackStack() } else nav.navigate("clip/${clip.id}") { popUpTo("add") { inclusive = true } } } }
                                 screen("clip/{id}", gesture, motion) { e -> EditorScreen(model, e.arguments?.getString("id").orEmpty(), { if (e.resumed) nav.popBackStack() }, { clip -> model.askOthers(clip, ::request) }) { clip -> model.host(alone = false, clip) } }
                                 screen("request/{id}", gesture, motion) { e -> RequestScreen(model, e.arguments?.getString("id").orEmpty(), { if (e.resumed) nav.popBackStack() }, ::edit, ::request) { id -> nav.navigate("dub/$id") { launchSingleTop = true } } }
@@ -241,6 +261,21 @@ private fun NavGraphBuilder.screen(route: String, gesture: BackGestureState, mot
         Box(Modifier.fillMaxSize().roundedWhileMoving(this, motion, entry.id).predictiveBack(this, gesture)) {
             CompositionLocalProvider(LocalScreenSettled provides settled) { content(entry) }
         }
+    }
+}
+
+/** A list, and [beside] it the page that was opened from it, on either side of a fold. Where there is no room for both, the page lies on top. */
+@Composable
+private fun ListAndPage(beside: String?, pair: Boolean, list: @Composable () -> Unit, page: @Composable (String) -> Unit) {
+    var origin by remember { mutableStateOf<Offset?>(null) }
+    val settled = LocalScreenSettled.current
+    val hinge = currentFold().hinge
+    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { if (settled) origin = it.positionInWindow() }) {
+        val (from, to) = splitAt(hinge, origin, true, constraints.maxWidth)
+        val density = LocalDensity.current
+        // The list stays the same one, so that it keeps its place when a page opens and closes.
+        Box(if (beside != null && pair) Modifier.fillMaxHeight().width(with(density) { from.toDp() }) else Modifier.fillMaxSize()) { list() }
+        if (beside != null) Box((if (pair) Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(with(density) { (constraints.maxWidth - to).toDp() }) else Modifier.fillMaxSize()).background(MaterialTheme.colorScheme.background)) { key(beside) { page(beside) } }
     }
 }
 

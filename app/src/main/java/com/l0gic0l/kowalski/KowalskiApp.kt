@@ -10,7 +10,9 @@ import coil3.request.crossfade
 import com.l0gic0l.kowalski.clip.Kit
 import com.l0gic0l.kowalski.clip.Maker
 import com.l0gic0l.kowalski.clip.Studio
+import com.l0gic0l.kowalski.clip.Trouble
 import com.l0gic0l.kowalski.clip.YouTube
+import com.l0gic0l.kowalski.data.Dub
 import com.l0gic0l.kowalski.data.Journal
 import com.l0gic0l.kowalski.data.Keeper
 import com.l0gic0l.kowalski.data.Prefs
@@ -24,6 +26,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 
 /** Holds what there is one of in the app. */
@@ -40,12 +44,22 @@ class KowalskiApp : Application(), SingletonImageLoader.Factory {
     /** Finds requests that others offer in this network. */
     val nearby by lazy { Finder(this, Finder.REQUESTS) }
     val posts by lazy { Posts(File(filesDir, "posts").apply { mkdirs() }, shelf, maker, studio, File(cacheDir, "scratch")) }
-    val keeper by lazy { Keeper(this, shelf, prefs, scope) }
+    val keeper by lazy { Keeper(this, shelf, prefs, scope, ::outgoing) }
     val backstage by lazy { Backstage(this) }
 
     override fun onCreate() {
         super.onCreate()
         Journal.open(File(filesDir, "log"))
+    }
+
+    private val wording = Mutex()
+    /** The file of [dub] to give away: with its words on the picture if the person wants them there. */
+    suspend fun outgoing(dub: Dub): File {
+        if (!prefs.now.subtitles || dub.captions.isEmpty()) return shelf.video(dub)
+        return wording.withLock {
+            val to = shelf.worded(dub)
+            try { if (!to.exists()) studio.word(shelf.video(dub), dub.captions, to); to } catch (e: Trouble) { Journal.note("App", "The dub goes out without its words: $e"); shelf.video(dub) }
+        }
     }
 
     private var awake = false

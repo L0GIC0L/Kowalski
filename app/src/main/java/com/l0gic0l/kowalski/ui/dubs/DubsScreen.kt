@@ -1,5 +1,10 @@
 package com.l0gic0l.kowalski.ui.dubs
 
+import com.l0gic0l.kowalski.clip.Titles
+import com.l0gic0l.kowalski.clip.titlesAt
+import com.l0gic0l.kowalski.ui.settings.SwitchRow
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -71,7 +76,13 @@ fun DubScreen(model: AppModel, id: String, onBack: () -> Unit) {
     var deleting by remember { mutableStateOf(false) }
     PageScaffold(dub.title, onBack, subtitle = DateUtils.getRelativeTimeSpanString(dub.made).toString()) { m ->
         Halves(m, picture = {
-            Picture(projector, Modifier.fillMaxWidth())
+            Picture(projector, Modifier.fillMaxWidth()) {
+                if (prefs.subtitles && dub.captions.isNotEmpty()) {
+                    val now by remember(dub.captions) { derivedStateOf { titlesAt(dub.captions, place.longValue) } }
+                    // Drawn as it will be on the file, so that what is seen here is what is sent.
+                    if (now.isNotEmpty()) Canvas(Modifier.matchParentSize().semantics { contentDescription = now.joinToString(" ") { it.text } }) { drawIntoCanvas { c -> c.nativeCanvas.run { save(); translate(0f, size.height / 2); clipRect(0f, 0f, size.width, size.height / 2); saveLayer(0f, 0f, size.width, size.height / 2, null); Titles.draw(this, now, size.width.toInt(), (size.height / 2).toInt()); restore(); restore() } } }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FilledIconButton({ if (projector.player.isPlaying) projector.pause() else projector.play() }, modifier = Modifier.size(52.dp), shapes = IconButtonDefaults.shapes()) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play") }
                 Slider(place.longValue.toFloat().coerceIn(0f, dub.length.toFloat().coerceAtLeast(1f)), { projector.seek(it.toLong()) }, Modifier.weight(1f).semantics { contentDescription = "Place in the dub" }, valueRange = 0f..dub.length.toFloat().coerceAtLeast(1f))
@@ -79,6 +90,7 @@ fun DubScreen(model: AppModel, id: String, onBack: () -> Unit) {
             }
         }, controls = {
             if (dub.cast.isNotEmpty()) Panel { Text("Voices", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); for (c in dub.cast) Text(c, style = MaterialTheme.typography.titleMedium) }
+            if (dub.captions.isNotEmpty()) Surface(shape = corner(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) { SwitchRow("Words on the video", "Here, and on what you share or save", Icons.Rounded.Subtitles, prefs.subtitles) { on -> model.app.prefs.change { copy(subtitles = on) } } }
             Button({ model.shareDub(dub) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Rounded.Share, null); Spacer(Modifier.width(8.dp)); Text("Share") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (Build.VERSION.SDK_INT >= 29 || prefs.folder != null) FilledTonalButton({ model.saveDub(dub) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (prefs.folder != null) "Folder" else "Gallery") }

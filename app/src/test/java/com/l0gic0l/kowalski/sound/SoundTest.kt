@@ -48,6 +48,23 @@ class SoundTest {
         assertEquals(300f * 0.68f, hz(pitch(tone(300f, 1500), 0.68f)), 12f)
     }
 
+    @Test fun theSliderMovesByHalfTones() {
+        for ((by, hz) in listOf(12 to 600f, 7 to 449.5f, 1 to 317.8f, -5 to 224.7f, -12 to 150f)) assertEquals("$by", hz, hz(tuned(tone(300f, 1500), by)), hz * 0.05f)
+        val x = tone(300f, 900)
+        assertTrue("in the middle nothing changes", tuned(x, 0) === x)
+        // The slider and an effect go together.
+        val take = ShortArray(samples(6000)).also { shorts(tone(300f, 800, 0.3f)).copyInto(it, samples(1100)) }
+        val v = temp().let { Mixer.voice(clip, listOf(lines[0]), take, emptyMap(), emptyList(), 0, it, pitches = mapOf(0 to 12)); Wav.read(it).data }
+        assertEquals(600f, hz(FloatArray(samples(500)) { v[samples(1200) + it] / 32768f }), 30f)
+    }
+
+    @Test fun backwardsWordsStayInTheirPlace() {
+        val x = FloatArray(RATE * 2).also { tone(300f, 300, 0.2f).copyInto(it, RATE / 2); tone(300f, 300, 0.8f).copyInto(it, RATE / 2 + samples(300)) }
+        val y = Effect.BACKWARDS.on(x)
+        assertTrue("the loud end comes first", loud(shorts(y), 550, 750) > 2 * loud(shorts(y), 850, 1050))
+        assertTrue("silence before", loud(shorts(y), 0, 450) < 0.01f); assertTrue("and after", loud(shorts(y), 1200, 1900) < 0.01f)
+    }
+
     @Test fun padsAreHeard() { for (p in Pad.entries) assertTrue("$p", p.sound.size in RATE / 20..RATE * 2 && p.sound.all { it.isFinite() } && p.sound.maxOf { abs(it) } in 0.6f..0.71f) }
 
     private fun temp() = File.createTempFile("sound", ".wav").apply { deleteOnExit() }

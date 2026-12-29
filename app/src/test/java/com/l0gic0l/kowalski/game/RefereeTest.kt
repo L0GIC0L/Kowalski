@@ -24,6 +24,21 @@ class RefereeTest {
         assertTrue("who is in may come back", Referee.room(s, "p3"))
     }
 
+    @Test fun guestsSuggestAndTheHostDecides() {
+        val good = clip.copy(id = "w", link = "https://www.youtube.com/watch?v=abcdefghijk", start = 5, end = clip.end + 5, heard = emptyList())
+        val s = room(7)
+        val one = Referee.after(s, "p1", Ask.Wish(good), 0)
+        assertEquals("From p1", setOf("p1"), one.wishes.keys)
+        assertTrue("the host picks, and wishes for nothing", Referee.after(s, "p0", Ask.Wish(good), 0).wishes.isEmpty())
+        assertTrue("others could not fetch it", Referee.after(s, "p1", Ask.Wish(good.copy(link = null)), 0).wishes.isEmpty())
+        assertTrue("nothing to dub", Referee.after(s, "p1", Ask.Wish(good.copy(lines = emptyList())), 0).wishes.isEmpty())
+        val many = (1..6).fold(s) { a, n -> Referee.after(a, "p$n", Ask.Wish(good.copy(start = n.toLong(), end = clip.end + n)), 0) }
+        assertEquals("the newest few", listOf("p3", "p4", "p5", "p6"), many.wishes.keys.toList())
+        assertTrue("taken back", "p4" !in Referee.after(many, "p4", Ask.Wish(null), 0).wishes)
+        assertTrue("sent out", "p4" !in Referee.after(many, "p0", Ask.Kick("p4"), 0).wishes)
+        assertEquals("what is played is no wish any more", setOf("p3", "p4", "p6"), Referee.after(many, "p0", Ask.Pick(many.wishes["p5"], false), 0).wishes.keys)
+    }
+
     @Test fun everyLineIsCastAndEveryoneHasSome() {
         for (how in Casting.entries) for (n in 1..8) for (seed in 0..20) {
             val cast = Referee.cast(clip, List(n) { "p$it" }, emptyMap(), how, Random(seed))

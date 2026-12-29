@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.l0gic0l.kowalski.clip.Raw
 import com.l0gic0l.kowalski.clip.Video
 import com.l0gic0l.kowalski.data.Journal
+import com.l0gic0l.kowalski.data.Caption
 import com.l0gic0l.kowalski.data.Line
 import com.l0gic0l.kowalski.game.Ask
 import com.l0gic0l.kowalski.game.Phase
@@ -88,6 +89,27 @@ class PhoneTest {
         val poster = File(box, "p.jpg")
         app.studio.poster(a, 5_000, poster)
         assertTrue(poster.length() > 1_000)
+    }
+
+    @Test fun wordsAreWrittenOnTheVideo() = runBlocking {
+        val whole = asset("whole.mp4")
+        val a = File(box, "plain.mp4")
+        app.studio.cut(Raw(whole), 3_000, 8_000, false, a) {}
+        val to = File(box, "words.mp4")
+        app.studio.word(a, listOf(Caption(1_000, 3_000, "These are words", 1)), to)
+        check(to, 5_000)
+        assertTrue("the sound stays", loud(to, 1_400) > 0.15f)
+        // How much of the lower half differs from the picture without words.
+        fun change(ms: Long): Int {
+            fun at(f: File) = MediaMetadataRetriever().run { setDataSource(f.path); getFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST)!!.also { release() } }
+            val x = at(a); val y = at(to)
+            assertEquals(x.width to x.height, y.width to y.height)
+            var n = 0
+            for (r in x.height / 2 until x.height step 2) for (c in 0 until x.width step 2) { val p = x.getPixel(c, r); val q = y.getPixel(c, r); if (abs(android.graphics.Color.green(p) - android.graphics.Color.green(q)) > 90) n++ }
+            return n
+        }
+        val with = change(2_000); val without = change(4_300)
+        assertTrue("$with with words, $without without", with > 300 && without < with / 5)
     }
 
     private suspend fun Session.idle(): Booth = withTimeout(180_000) { booth.first { it.doing != com.l0gic0l.kowalski.play.Doing.NOTHING }; booth.first { it.doing == com.l0gic0l.kowalski.play.Doing.NOTHING } }

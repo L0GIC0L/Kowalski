@@ -23,7 +23,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Keeps copies outside of the app: finished dubs, and a backup of all clips after each change. */
-class Keeper(private val context: Context, private val shelf: Shelf, private val prefs: Prefs, private val scope: CoroutineScope) {
+class Keeper(private val context: Context, private val shelf: Shelf, private val prefs: Prefs, private val scope: CoroutineScope, /** The file of a dub as it leaves the app. */ private val outgoing: suspend (Dub) -> File) {
     private val turns = Mutex()
     /** This one is in the backup that Android makes of the phone. */
     private val inner = File(context.filesDir, BACKUP_FILE)
@@ -101,17 +101,18 @@ class Keeper(private val context: Context, private val shelf: Shelf, private val
 
     /** Copies [dub] to the chosen folder, or else to the gallery. Says where it went. */
     suspend fun export(dub: Dub): String = withContext(Dispatchers.IO) {
+        val file = outgoing(dub)
         val name = "${dub.title.take(60)} (dub).mp4".replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "")
         val home = home()
         if (home != null) {
             val to = home.createFile("video/mp4", name) ?: throw Trouble("The chosen folder does not take the dub.")
-            try { (context.contentResolver.openOutputStream(to.uri) ?: throw IOException("No stream")).use { out -> shelf.video(dub).inputStream().use { it.copyTo(out) } } } catch (e: IOException) { to.delete(); throw e }
+            try { (context.contentResolver.openOutputStream(to.uri) ?: throw IOException("No stream")).use { out -> file.inputStream().use { it.copyTo(out) } } } catch (e: IOException) { to.delete(); throw e }
             home.name ?: "your folder"
-        } else if (Build.VERSION.SDK_INT >= 29) { gallery(dub, name); "Movies/Kowalski" } else throw Trouble("Choose a folder in Settings first.")
+        } else if (Build.VERSION.SDK_INT >= 29) { gallery(file, name); "Movies/Kowalski" } else throw Trouble("Choose a folder in Settings first.")
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun gallery(dub: Dub, name: String) {
+    private fun gallery(file: File, name: String) {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -119,7 +120,7 @@ class Keeper(private val context: Context, private val shelf: Shelf, private val
         }
         val uri = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values) ?: throw Trouble("The gallery does not take the dub.")
         try {
-            (resolver.openOutputStream(uri) ?: throw IOException("No stream")).use { to -> shelf.video(dub).inputStream().use { it.copyTo(to) } }
+            (resolver.openOutputStream(uri) ?: throw IOException("No stream")).use { to -> file.inputStream().use { it.copyTo(to) } }
             resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
         } catch (e: IOException) { resolver.delete(uri, null, null); throw e }
     }

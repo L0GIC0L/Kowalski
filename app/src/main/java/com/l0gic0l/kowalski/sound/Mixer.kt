@@ -38,7 +38,7 @@ object Mixer {
      * What one player hands in: the [take] with its effects, evened out, and with the noises they dropped. One channel as
      * long as the clip, given to [out] in pieces: a line with an effect is only in memory for as long as it is heard.
      */
-    fun voice(clip: Clip, own: List<Line>, take: ShortArray, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long = 0, part: LongRange? = null, out: (ShortArray, Int, Int) -> Unit) {
+    fun voice(clip: Clip, own: List<Line>, take: ShortArray, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long = 0, part: LongRange? = null, /** Semitones up or down, by line. */ pitches: Map<Int, Int> = emptyMap(), out: (ShortArray, Int, Int) -> Unit) {
         class Sound(val at: Int, val loud: Float, val make: () -> FloatArray) { val x by lazy(make) }
         // Two lines of one player at the same time are one sound of one microphone, which must not be heard twice.
         var heard = 0L
@@ -52,7 +52,7 @@ object Mixer {
                 val part = FloatArray(samples(w.last - w.first)) { i -> take.getOrElse(from + i) { 0 } / 32768f }
                 level(part)
                 edges(part)
-                (effects[l.id] ?: Effect.NONE).on(part)
+                (effects[l.id] ?: Effect.NONE).on(tuned(part, pitches[l.id] ?: 0))
             }
         }
         val all = (lines + drops.map { d -> Sound(samples(d.at), 0.8f) { d.pad.sound } }).toMutableList()
@@ -74,7 +74,7 @@ object Mixer {
     }
 
     /** The same as a file. */
-    fun voice(clip: Clip, own: List<Line>, take: ShortArray, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long, to: File, part: LongRange? = null) = Wav.Writer(to, 1, samples(clip.length)).use { w -> voice(clip, own, take, effects, drops, shift, part, w::write) }
+    fun voice(clip: Clip, own: List<Line>, take: ShortArray, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long, to: File, part: LongRange? = null, pitches: Map<Int, Int> = emptyMap()) = Wav.Writer(to, 1, samples(clip.length)).use { w -> voice(clip, own, take, effects, drops, shift, part, pitches, w::write) }
 
     /** Where the pieces begin that make up [part], in ms, of a sound of [size] frames. */
     private fun blocks(part: LongRange?, size: Int): IntProgression = if (part == null) 0 until size step BLOCK else samples(part.first.coerceAtLeast(0)) / BLOCK * BLOCK until samples(part.last).coerceAtMost(size) step BLOCK

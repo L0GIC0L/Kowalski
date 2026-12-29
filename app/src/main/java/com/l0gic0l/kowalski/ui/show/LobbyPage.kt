@@ -75,6 +75,7 @@ fun LobbyPage(model: AppModel, session: Session, s: Show, onNewClip: () -> Unit)
             if (seat.hosting && code != null && s.players.size == 1 && vpn) TroubleCard("A VPN is on. If the others cannot join, turn it off on this phone.")
             if (unreachable) TroubleCard("Nobody can join yet: this phone is in no Wi-Fi. Connect to one, or open a hotspot and let the others join that.")
             ClipChoice(model, session, s) { if (clips.isEmpty()) onNewClip() else choosing = true }
+            if (!alone) Wishes(model, session, s) { if (clips.none { it.link != null }) onNewClip() else choosing = true }
             if (s.clip != null && s.rules.casting == Casting.ROLES && s.players.size > 1) Roles(session, s)
         }, {
             if (!alone) Players(session, s)
@@ -101,8 +102,8 @@ fun LobbyPage(model: AppModel, session: Session, s: Show, onNewClip: () -> Unit)
     }
     if (choosing) ModalBottomSheet({ choosing = false }) {
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Row(verticalAlignment = Alignment.CenterVertically) { Text("Which clip?", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); FilledTonalButton({ choosing = false; onNewClip() }, shapes = ButtonDefaults.shapes()) { Text("New clip") } } }
-            items(clips.chunked(2)) { row -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { for (c in row) ClipCard(model, c, Modifier.weight(1f)) { model.choose(c); choosing = false }; if (row.size == 1) Spacer(Modifier.weight(1f)) } }
+            item { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (seat.hosting) "Which clip?" else "Suggest a clip", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); FilledTonalButton({ choosing = false; onNewClip() }, shapes = ButtonDefaults.shapes()) { Text("New clip") } } }
+            items(clips.filter { seat.hosting || it.link != null }.chunked(2)) { row -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { for (c in row) ClipCard(model, c, Modifier.weight(1f)) { model.choose(c); choosing = false }; if (row.size == 1) Spacer(Modifier.weight(1f)) } }
         }
     }
 }
@@ -151,6 +152,36 @@ private fun ClipChoice(model: AppModel, session: Session, s: Show, onChoose: () 
         }
     }
     if (clip.link == null && host && s.players.size > 1) Text("This clip is not from YouTube, so the others get it from your phone.", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** What guests would like to play next. The host takes one with a touch. */
+@Composable
+private fun Wishes(model: AppModel, session: Session, s: Show, onSuggest: () -> Unit) {
+    val seat = session.seat
+    val busy by model.busy.collectAsStateWithLifecycle()
+    if (seat.hosting && s.wishes.isEmpty()) return
+    Panel {
+        Text("Suggestions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        for ((id, clip) in s.wishes) {
+            val making = busy?.takeIf { it.first == clip.id }?.second
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.width(104.dp).aspectRatio(16f / 9).clip(corner(14.dp))) { Poster(model.shelf.poster(clip), clip.picture, clip.title, Modifier.fillMaxSize()); LengthMark(clip.length, Modifier.align(Alignment.BottomEnd)) }
+                    Column(Modifier.weight(1f)) {
+                        Text(clip.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(if (id == seat.me) "Your suggestion" else "From ${s.player(id)?.name ?: "a guest"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (seat.hosting) FilledTonalButton({ model.grant(clip) }, enabled = busy == null, shapes = ButtonDefaults.shapes()) { Text("Play") }
+                    else if (id == seat.me) IconButton({ seat.ask(Ask.Wish(null)) }) { Icon(Icons.Rounded.Close, "Take your suggestion back") }
+                }
+                if (making != null) { Text(making.step.label, style = MaterialTheme.typography.labelMedium); making.part?.let { p -> LinearWavyProgressIndicator({ p }, Modifier.fillMaxWidth()) } ?: LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
+            }
+        }
+        if (!seat.hosting) {
+            if (s.wishes.isEmpty()) Text("Know a good one? The host sees it and can play it with one touch.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FilledTonalButton(onSuggest, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Lightbulb, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (seat.me in s.wishes) "Suggest another" else "Suggest a clip") }
+        }
+    }
 }
 
 /** Each player may ask for characters. Those that nobody wants are shared out. */
