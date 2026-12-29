@@ -73,6 +73,8 @@ fun ShowScreen(model: AppModel, session: Session, onNewClip: () -> Unit) {
             s == null || s.player(seat.me) == null -> Column(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp), Arrangement.spacedBy(20.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                 ContainedLoadingIndicator(Modifier.size(120.dp))
                 Text("Knocking on the door", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                val vpn by model.vpn.collectAsStateWithLifecycle(false)
+                if (vpn) TroubleCard("A VPN is on. Turn it off on both phones if this takes long.")
                 trouble?.let { Text(it, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 OutlinedButton(model::leave, shapes = ButtonDefaults.shapes()) { Text("Cancel") }
             }

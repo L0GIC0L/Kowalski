@@ -6,6 +6,7 @@ import com.l0gic0l.kowalski.clip.Trouble
 import com.l0gic0l.kowalski.data.AppJson
 import com.l0gic0l.kowalski.data.Clip
 import com.l0gic0l.kowalski.data.Dub
+import com.l0gic0l.kowalski.data.Journal
 import com.l0gic0l.kowalski.data.Line
 import com.l0gic0l.kowalski.data.Pack
 import com.l0gic0l.kowalski.data.Shelf
@@ -13,6 +14,8 @@ import com.l0gic0l.kowalski.data.idOf
 import com.l0gic0l.kowalski.data.replaceText
 import com.l0gic0l.kowalski.sound.Decoder
 import com.l0gic0l.kowalski.sound.Mixer
+import com.l0gic0l.kowalski.sound.millis
+import com.l0gic0l.kowalski.sound.samples
 import com.l0gic0l.kowalski.sound.Wav
 import java.io.File
 import java.io.IOException
@@ -83,46 +86,73 @@ class Posts(private val at: File, private val shelf: Shelf, private val maker: M
         r.also(::save)
     }
 
-    /** Writes the request for the others. */
-    fun write(r: Request, to: OutputStream) = Pack.write(to, Pack.REQUEST, AppJson.encodeToString(Request.serializer(), r.copy(answers = emptyList(), mine = false, address = null, port = 0, dub = null, sent = false)), listOf(BED to bed(r), VIDEO to video(r)).filter { it.second.exists() }.toMap())
+    /** Writes the request with all recordings that are there, so that anybody can go on with it. */
+    fun write(r: Request, to: OutputStream) = Pack.write(to, Pack.REQUEST, AppJson.encodeToString(Request.serializer(), r.copy(mine = false, address = null, port = 0, dub = null, sent = false)), (listOf(BED to bed(r), VIDEO to video(r)) + r.answers.map { a -> take(r, a).let { it.name to it } }).filter { it.second.exists() }.toMap())
 
-    /** Writes the answer [a], to go back to who asked. */
+    /** Writes the answer [a] alone, for somebody who has the request. */
     fun write(r: Request, a: Answer, to: OutputStream) = Pack.write(to, Pack.ANSWER, AppJson.encodeToString(Answer.serializer(), a), mapOf(TAKE to take(r, a)))
 
-    /** Takes in the request that was unpacked into [box]. */
+    /** Takes in the request that was unpacked into [box], or what is new in it if it is here already. */
     fun openRequest(box: File, address: String? = null, port: Int = 0): Request {
         val r = Pack.text(Request.serializer(), box, Pack.REQUEST)
-        if (r.clip.length !in Clip.SHORTEST..Clip.LONGEST || r.clip.tidy().parts.isEmpty()) throw Trouble("There is nothing to dub in that request.")
-        request(r.id)?.let { old -> return if (!old.mine && address != null) change(old.id) { copy(address = address, port = port) }!! else old }
-        val new = r.copy(clip = r.clip.tidy(), from = r.from.take(20), face = r.face.take(16), made = System.currentTimeMillis(), answers = emptyList(), mine = false, address = address, port = port, dub = null, sent = false)
-        folder(new).mkdirs()
-        for (n in listOf(BED, VIDEO)) File(box, n).takeIf { it.exists() }?.copyTo(File(folder(new), n), overwrite = true)
-        if (new.clip.link == null && !video(new).exists()) { folder(new).deleteRecursively(); throw Trouble("The video is missing in that request.") }
-        save(new)
-        return new
+        val old = request(r.id)
+        if (old != null) {
+            if (!old.mine && address != null) change(old.id) { copy(address = address, port = port) }
+        } else {
+            if (r.clip.length !in Clip.SHORTEST..Clip.LONGEST || r.clip.tidy().parts.isEmpty()) throw Trouble("There is nothing to dub in that request.")
+            val new = r.copy(clip = r.clip.tidy(), from = r.from.take(20), face = r.face.take(16), made = System.currentTimeMillis(), answers = emptyList(), mine = false, address = address, port = port, dub = null, sent = false)
+            folder(new).mkdirs()
+            for (n in listOf(BED, VIDEO)) File(box, n).takeIf { it.exists() }?.copyTo(File(folder(new), n), overwrite = true)
+            if (new.clip.link == null && !video(new).exists()) { folder(new).deleteRecursively(); throw Trouble("The video is missing in that request.") }
+            save(new)
+        }
+        for (a in r.answers.sortedBy { it.at }.take(MOST_ANSWERS)) {
+            val wav = File(box, "take-${idOf(a.who)}.wav").takeIf { it.exists() } ?: continue
+            // Of two recordings of one voice the newer one counts, whichever way it came.
+            val here = request(r.id)!!.answers.filter { it.at >= a.at }
+            val news = a.roles - here.flatMap { it.roles }.toSet()
+            if (news.isEmpty() || here.any { it.who == a.who }) continue
+            try { check(wav); silence(r.clip, wav, a.roles, news); answer(r.id, a.copy(roles = news), wav, a.at) } catch (e: IOException) { Journal.note("Posts", "A recording in the request was left out: $e") }
+        }
+        return request(r.id)!!
     }
 
-    /** Takes in the answer that was unpacked into [box]. */
+    /** Takes in the answer that was unpacked into [box]. Whoever has the request can do that. */
     fun openAnswer(box: File): Request {
         val a = Pack.text(Answer.serializer(), box, Pack.ANSWER)
-        val r = request(a.request) ?: throw Trouble("That recording belongs to a request that is not on this phone.")
-        if (!r.mine) throw Trouble("That recording goes to ${r.from.ifEmpty { "whoever asked" }}.")
+        val r = request(a.request) ?: throw Trouble("Open the request first that this recording belongs to. It is not on this phone.")
         val wav = File(box, TAKE)
-        try { Wav.Reader(wav).use { if (it.channels != 1) throw IOException("Two channels") } } catch (e: IOException) { throw Trouble("The recording in that file is damaged.", e) }
+        check(wav)
         return answer(r.id, a, wav)
     }
 
-    /** Adds [a] with its recording. The same person's earlier one goes, and so do those of others for the same voices. */
-    fun answer(id: String, a: Answer, wav: File): Request {
+    private fun check(wav: File) = try { Wav.Reader(wav).use { if (it.channels != 1) throw IOException("Two channels") } } catch (e: IOException) { throw Trouble("The recording in that file is damaged.", e) }
+
+    /** Adds [a] with its recording. Whatever others recorded for the same voices goes, and their other voices stay. */
+    fun answer(id: String, a: Answer, wav: File, at: Long = System.currentTimeMillis()): Request {
         val r = request(id) ?: throw Trouble("The request is gone.")
-        val tidy = a.copy(request = id, name = a.name.take(20).ifBlank { "Somebody" }, face = a.face.take(16), roles = a.roles.intersect(r.roles.toSet()), at = System.currentTimeMillis(), timing = a.timing.coerceIn(0, 100))
+        val tidy = a.copy(request = id, name = a.name.take(20).ifBlank { "Somebody" }, face = a.face.take(16), roles = a.roles.intersect(r.roles.toSet()), at = at.coerceAtMost(System.currentTimeMillis()), timing = a.timing.coerceIn(0, 100))
         if (tidy.roles.isEmpty()) throw Trouble("There is no voice of this clip in that recording.")
         folder(r).mkdirs()
+        val others = r.answers.filter { it.who != tidy.who }
+        for (o in others) { val left = o.roles - tidy.roles; if (left.isNotEmpty() && left != o.roles) silence(r.clip, take(r, o), o.roles, left) }
         wav.copyTo(take(r, tidy), overwrite = true)
-        val gone = r.answers.filter { it.who != tidy.who && tidy.roles.containsAll(it.roles) }
-        val new = change(id) { copy(answers = answers.filter { it.who != tidy.who && it !in gone } + tidy, dub = null, sent = false) } ?: throw Trouble("The request is gone.")
-        gone.forEach { take(r, it).delete() }
+        val kept = others.map { it.copy(roles = it.roles - tidy.roles) }.filter { it.roles.isNotEmpty() }
+        val new = change(id) { copy(answers = kept + tidy, dub = null, sent = false) } ?: throw Trouble("The request is gone.")
+        others.filter { o -> kept.none { it.who == o.who } }.forEach { take(r, it).delete() }
         return new
+    }
+
+    /** Leaves only the voices [left] in the recording [wav] of the voices [all]. */
+    private fun silence(clip: Clip, wav: File, all: Set<Int>, left: Set<Int>) {
+        if (all == left) return
+        val own = clip.parts.filter { it.role in all }
+        val stay = own.filter { it.role in left }.map { Mixer.window(it, own, clip.length) }
+        val x = Wav.read(wav)
+        for (l in own) if (l.role !in left) { val w = Mixer.window(l, own, clip.length); for (i in samples(w.first) until samples(w.last).coerceAtMost(x.data.size)) if (stay.none { millis(i) in it }) x.data[i] = 0 }
+        val draft = File(wav.path + ".new")
+        Wav.write(draft, x)
+        if (!draft.renameTo(wav)) throw IOException("No room for a recording")
     }
 
     fun remove(r: Request, a: Answer) { change(r.id) { copy(answers = answers - a, dub = null) }; take(r, a).delete() }
@@ -154,6 +184,8 @@ class Posts(private val at: File, private val shelf: Shelf, private val maker: M
     }
 
     companion object {
+        /** More than there can be voices. */
+        private const val MOST_ANSWERS = 16
         private const val OWN = "own.json"
         const val BED = "bed.m4a"
         const val VIDEO = "video.mp4"

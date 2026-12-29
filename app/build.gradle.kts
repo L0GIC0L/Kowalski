@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.l0gic0l.kowalski"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -40,6 +40,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // A second copy beside the first, for the test in which one joins the other.
+            providers.gradleProperty("idSuffix").orNull?.let { applicationIdSuffix = it }
             // Unsigned by default. -PdebugSigned signs with the debug key instead, for an APK that installs straight away.
             if (providers.gradleProperty("debugSigned").isPresent) signingConfig = signingConfigs.getByName("debug")
         }
@@ -61,6 +63,8 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            // The log of Android stays silent in tests without one.
+            isReturnDefaultValues = true
             all {
                 // Robolectric reaches into the JDK for Android 16.
                 it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")

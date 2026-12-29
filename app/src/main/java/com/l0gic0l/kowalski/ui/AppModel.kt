@@ -42,6 +42,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -172,7 +176,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Makes the sound without voices, for a clip that was made before the kit was there. */
     fun mute(clip: Clip) = labor("Taking the voices out", "Taking the voices out") {
         busyWith.value = clip.id to Making(Step.VOICES)
-        try { if (!app.maker.bed(clip)) tell("The voices could not be taken out. Lines are muted instead.") } finally { busyWith.value = null }
+        try { if (!app.maker.bed(clip)) tell("The voices could not be taken out. Lines are muted instead.") else app.maker.hearOld() } finally { busyWith.value = null }
     }
 
     /** Fetches the pictures of a clip that came out of a backup. */
@@ -219,7 +223,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             unpacked(file) { kind, box ->
                 when (kind) {
                     Pack.BACKUP -> { val n = withContext(Dispatchers.IO) { app.keeper.read(box) }; tell(if (n == 0) "Everything in that backup is here already" else "$n ${if (n == 1) "clip" else "clips"} brought back") }
-                    Pack.REQUEST -> onRequest(withContext(Dispatchers.IO) { app.posts.openRequest(box) })
+                    Pack.REQUEST -> { val r = withContext(Dispatchers.IO) { app.posts.openRequest(box) }; onRequest(r); if (r.open.isEmpty() && r.dub == null) combine(r) }
                     Pack.ANSWER -> { val r = withContext(Dispatchers.IO) { app.posts.openAnswer(box) }; onRequest(r); arrived(r) }
                     else -> throw Trouble("That is no file of Kowalski.")
                 }
@@ -280,9 +284,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun offer(r: Request) = attempt("Offering the request") {
         withdraw()
         val file = File(app.cacheDir, "offered/request").apply { parentFile?.mkdirs() }
-        val b = withContext(Dispatchers.IO) { posts.write(r, file); Postbox(file, File(app.cacheDir, "offered")) { got -> unpacked(got) { kind, at -> if (kind != Pack.ANSWER) throw Trouble("That is no recording."); val now = posts.openAnswer(at); viewModelScope.launch { arrived(now) } } } }
+        val b = withContext(Dispatchers.IO) { posts.write(r, file); Postbox(file, File(app.cacheDir, "offered")) { got -> unpacked(got) { kind, at -> if (kind != Pack.ANSWER) throw Trouble("That is no recording."); val now = posts.openAnswer(at)
+            // Whoever fetches the request from now on gets this recording with it.
+            withContext(Dispatchers.IO) { val new = File(file.path + ".new"); posts.write(now, new); new.renameTo(file) }
+            viewModelScope.launch { arrived(now) }
+        } } }
         box = b
-        app.nearby.tell("${r.clip.title.take(24)}, ${r.from.take(12)} #${r.mark}", b.port)
+        app.nearby.tell("${r.clip.title.take(38)} #${r.mark}", b.port)
         boxWork = app.backstage.begin("Waiting for recordings over Wi-Fi")
         offered.value = r.id
     }
@@ -297,19 +305,19 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Fetches a request that somebody in this Wi-Fi offers. */
     fun fetchRequest(from: Found, onDone: (Request) -> Unit) = attempt("Fetching the request") {
         val file = File(app.cacheDir, "fetched")
-        try { Postbox.fetch(from.address, from.port, file, app.nearby::socket); unpacked(file) { kind, at -> if (kind != Pack.REQUEST) throw Trouble("That is no request."); onDone(withContext(Dispatchers.IO) { posts.openRequest(at, from.address, from.port) }) } } finally { file.delete() }
+        try { Postbox.fetch(from.address, from.port, file, { app.nearby.socket(from.address) }); unpacked(file) { kind, at -> if (kind != Pack.REQUEST) throw Trouble("That is no request."); onDone(withContext(Dispatchers.IO) { posts.openRequest(at, from.address, from.port) }) } } finally { file.delete() }
     }
 
     /** Brings the answer over Wi-Fi to whoever asked. */
     fun handIn(r: Request, a: Answer) = attempt("Handing in") {
         val near = app.nearby.found.value.firstOrNull { it.name.contains("#${r.mark}") }
-        val address = near?.address ?: r.address ?: throw Trouble("${r.from} is not in this Wi-Fi. Send it as a file.")
+        val address = near?.address ?: r.address ?: throw Trouble("Nobody offers this request in this Wi-Fi now. Send it as a file.")
         val file = File(app.cacheDir, "answer")
         try {
             withContext(Dispatchers.IO) { posts.write(r, a, file) }
-            try { Postbox.bring(address, near?.port ?: r.port, file, app.nearby::socket) } catch (e: java.net.SocketException) { throw Trouble("${r.from} does not answer in this Wi-Fi. Send it as a file.", e) } catch (e: java.net.SocketTimeoutException) { throw Trouble("${r.from} does not answer in this Wi-Fi. Send it as a file.", e) }
+            try { Postbox.bring(address, near?.port ?: r.port, file, { app.nearby.socket(address) }) } catch (e: java.net.SocketException) { throw Trouble("The other phone does not answer in this Wi-Fi. Send it as a file.", e) } catch (e: java.net.SocketTimeoutException) { throw Trouble("The other phone does not answer in this Wi-Fi. Send it as a file.", e) }
             posts.sent(r.id)
-            tell("${r.from} has your recording")
+            tell("Your recording is there")
         } finally { file.delete() }
     }
 
@@ -320,10 +328,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val at = box()
         val desk = Desk(r, roles, p.name.ifEmpty { "Me" }, p.face, posts, at) { take, timing ->
             attempt("Keeping the recording") {
-                val a = Answer(r.id, idOf(p.key + r.id), p.name.ifEmpty { "Somebody" }, p.face, roles, System.currentTimeMillis(), timing)
+                // Several people can record on one phone, each their own voices.
+                val a = Answer(r.id, idOf(app.prefs.key + r.id + roles.sorted()), p.name.ifEmpty { "Somebody" }, p.face, roles, System.currentTimeMillis(), timing)
                 val now = withContext(Dispatchers.IO) { posts.answer(r.id, a, take) }
                 leave()
-                if (r.mine) arrived(now) else if (r.address != null) handIn(now, now.answers.first())
+                // It is put together wherever the last voice comes in, whoever sent the request out.
+                if (now.open.isEmpty()) combine(now) else tell("${now.open.size} ${if (now.open.size == 1) "voice is" else "voices are"} still open")
+                if (!r.mine && r.address != null) now.answers.firstOrNull { it.who == a.who }?.let { handIn(now, it) }
             }
         }
         enter(Session(app, desk, shelf, app.maker, app.studio, app.prefs, at), "Recording for ${r.from}")
@@ -355,6 +366,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** The code by which others get in, while this phone hosts. */
     private val roomCode = MutableStateFlow<String?>(null)
     val code: StateFlow<String?> = roomCode.asStateFlow()
+    /** A VPN is on, which is the first thing to look at when phones do not find each other. Looked up while somebody watches. */
+    val vpn: Flow<Boolean> = flow { while (true) { emit(app.finder.hidden()); delay(3_000) } }.distinctUntilChanged().flowOn(Dispatchers.IO)
+    /** This phone hosts for others, but is in no network where they could reach it. */
+    private val apart = MutableStateFlow(false)
+    val unreachable: StateFlow<Boolean> = apart.asStateFlow()
     private var telling: Job? = null
 
     private var showWork: Int? = null
@@ -369,7 +385,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val p = prefs.value
         val box = box()
         lateinit var host: Host
-        host = Host(p.name.ifEmpty { "Skipper" }, p.face, p.key, box, files = { name ->
+        host = Host(p.name.ifEmpty { "Skipper" }, p.face, app.prefs.key, box, files = { name ->
             val s = host.show.value
             val c = s?.clip
             when {
@@ -384,7 +400,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (!alone) {
             host.open()
             telling = viewModelScope.launch {
-                roomCode.value = withContext(Dispatchers.IO) { Code.here() }?.let { Code.of(it, host.port) }
+                // The phone may get into a Wi-Fi, or open its hotspot, while the show is open already.
+                launch { while (true) { roomCode.value = withContext(Dispatchers.IO) { Code.here() }?.let { Code.of(it, host.port) }; apart.value = roomCode.value == null; delay(3_000) } }
                 // A locked room is not to be found.
                 host.show.filterNotNull().map { it.locked to it.name }.distinctUntilChanged().collect { (locked, name) -> if (locked) app.finder.hush() else app.finder.tell(name, host.port) }
             }
@@ -399,7 +416,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun join(address: String, port: Int) {
         leave()
         val p = prefs.value
-        val guest = Guest(address, port, p.name.ifEmpty { "Private" }, p.face, p.key, app.finder::socket)
+        val guest = Guest(address, port, p.name.ifEmpty { "Private" }, p.face, app.prefs.key, { app.finder.socket(address) })
         guest.open()
         enter(Session(app, guest, shelf, app.maker, app.studio, app.prefs, box()), "You are in a show")
     }
@@ -410,6 +427,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun leave() {
         telling?.cancel()
         roomCode.value = null
+        apart.value = false
         playing.value?.let { it.close(); app.finder.hush() }
         playing.value = null
         showWork?.let(app.backstage::end)

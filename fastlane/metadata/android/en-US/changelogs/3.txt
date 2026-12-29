@@ -1,0 +1,5 @@
+- New clips bring up to 2 seconds before and after along, and every line has more room for extra sounds
+- Dub requests are open to anybody: add voices, pass them on with the recordings so far, and finish the dub on any phone
+- Music stays untouched where nobody speaks
+- Joining is more dependable: a warning when a VPN is on, better with hotspots and mobile data, and it says what is wrong
+- A phone set up from a backup is no longer turned away

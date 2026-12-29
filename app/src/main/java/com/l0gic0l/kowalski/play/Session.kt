@@ -312,12 +312,14 @@ class Session(
             projector.volume = if (guide) 1f else 0f
             val from = lines.minOf { Mixer.window(it, own, clip.length).first }
             val to = lines.maxOf { Mixer.window(it, own, clip.length).last }
-            val lead = (from - LEAD).coerceAtLeast(0)
+            // The microphone is open a little before that, for whoever is early.
+            val speak = (lines.minOf { it.from } - Mixer.BEFORE).coerceAtLeast(from)
+            val lead = (speak - LEAD).coerceIn(0, from)
             projector.seek(lead)
             if (!projector.ready()) throw Trouble("The clip does not play on this phone.")
             // A clip that begins with a word gives no time to breathe in, so its first picture waits.
-            var still = LEAD - (from - lead)
-            while (still > 0) { state.update { it.copy(count = still + from - lead) }; val step = minOf(50L, still); delay(step); still -= step }
+            var still = LEAD - (speak - lead)
+            while (still > 0) { state.update { it.copy(count = still + speak - lead) }; val step = minOf(50L, still); delay(step); still -= step }
             val m = Mic(to - lead + 4_000)
             mic = m
             val seen = ArrayList<Pair<Long, Long>>()
@@ -331,7 +333,7 @@ class Session(
                     val now = System.nanoTime()
                     val at = projector.position
                     if (projector.player.isPlaying && now - began > 300_000_000) seen += now to at
-                    if (at < from) state.update { it.copy(count = from - at) } else if (state.value.doing == Doing.COUNTING) state.update { it.copy(doing = Doing.RECORDING, count = 0) }
+                    if (at < speak) state.update { it.copy(count = speak - at) } else if (state.value.doing == Doing.COUNTING) state.update { it.copy(doing = Doing.RECORDING, count = 0) }
                     if (now - began > (to - lead + 15_000) * 1_000_000) break
                 }
                 val end = projector.position
@@ -413,7 +415,7 @@ class Session(
         val video = pictures.value ?: return
         state.update { it.copy(doing = Doing.WORKING) }
         // Of a long clip only what will be heard is mixed.
-        val part = line?.let { (it.from - 300).coerceAtLeast(0)..(it.to + Mixer.AFTER) }
+        val part = line?.let { Mixer.window(it, mine(), clip.length) }
         val wav = File(box, "listen.wav")
         val g = ground(clip)
         val others = before(show)

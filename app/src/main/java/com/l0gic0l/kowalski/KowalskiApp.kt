@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -29,7 +30,7 @@ import okhttp3.OkHttpClient
 class KowalskiApp : Application(), SingletonImageLoader.Factory {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val client by lazy { OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build() }
-    val prefs by lazy { Prefs(File(filesDir, "settings.json")) }
+    val prefs by lazy { Prefs(File(filesDir, "settings.json"), File(noBackupFilesDir, "key")) }
     val shelf by lazy { Shelf(File(filesDir, "clips"), File(filesDir, "dubs"), File(cacheDir, "guests").apply { mkdirs() }) }
     val youtube by lazy { YouTube(this) { client } }
     val kit by lazy { Kit(this, { client }, scope) }
@@ -54,6 +55,7 @@ class KowalskiApp : Application(), SingletonImageLoader.Factory {
         awake = true
         keeper.start()
         scope.launch { youtube.warm() }
+        scope.launch { delay(8_000); maker.hearOld() }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

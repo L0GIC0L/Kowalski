@@ -173,9 +173,9 @@ class Kit(context: Context, private val client: () -> OkHttpClient, private val 
         } finally { engine.release() }
     }
 
-    /** Who speaks when in [from]; nothing without the parts for it. */
-    fun speakers(from: Pcm): List<Turn> {
-        if (!have.value.containsAll(setOf(Tool.PAUSES, Tool.WHO))) return emptyList()
+    /** Who speaks when in [from], or null without the parts for it. */
+    fun speakers(from: Pcm): List<Turn>? {
+        if (!have.value.containsAll(setOf(Tool.PAUSES, Tool.WHO))) return null
         val engine = OfflineSpeakerDiarization(null, OfflineSpeakerDiarizationConfig(
             segmentation = OfflineSpeakerSegmentationModelConfig(pyannote = OfflineSpeakerSegmentationPyannoteModelConfig(path(Tool.PAUSES, "model.int8.onnx")), numThreads = threads),
             embedding = SpeakerEmbeddingExtractorConfig(model = path(Tool.WHO, "model.onnx"), numThreads = threads),

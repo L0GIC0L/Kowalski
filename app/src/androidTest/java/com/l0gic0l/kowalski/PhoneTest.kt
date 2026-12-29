@@ -99,6 +99,9 @@ class PhoneTest {
     @Test fun aWholeShow() = runBlocking {
         val made = app.maker.make(Video("", "Test", "", null, 12.0), Raw(asset("whole.mp4")), 2_000, 8_000) {}
         assertTrue(made.lines.isNotEmpty())
+        // Two seconds of the video come along before and after, and no line is made there.
+        assertEquals(listOf(0L, 10_000L, 2_000L, 2_000L), listOf(made.start, made.end, made.lead, made.tail))
+        assertTrue(made.lines.all { it.from >= 2_000 && it.to <= 8_000 })
         val clip = made.copy(lines = listOf(Line(0, 1_000, 2_500, "One", 0), Line(1, 3_000, 4_500, "Two", 1)))
         app.shelf.save(clip)
         val dubs = app.shelf.dubs.value.size
@@ -157,7 +160,7 @@ class PhoneTest {
                 a.close(); b.close()
             }
             withTimeout(30_000) { app.shelf.dubs.first { it.size == dubs + 4 } }
-            for (d in app.shelf.dubs.value.take(4)) check(app.shelf.video(d), 6_000)
+            for (d in app.shelf.dubs.value.take(4)) check(app.shelf.video(d), 10_000)
         } finally { guest.close(); host.close() }
     }
 
@@ -196,7 +199,7 @@ class PhoneTest {
                 app.posts.combine(r.id).also { assertEquals(it.id, app.posts.request(r.id)!!.dub) }
             }
         } finally { shell("input keyevent 224") }
-        check(app.shelf.video(dub), 6_000)
+        check(app.shelf.video(dub), 10_000)
         assertTrue(loud(app.shelf.video(dub), 1_600) > 0.1f); assertTrue(loud(app.shelf.video(dub), 3_600) > 0.1f)
         withTimeout(20_000) { while ("isForeground=true" in service()) delay(300) }
         if (Build.VERSION.SDK_INT >= 29) withTimeout(20_000) {

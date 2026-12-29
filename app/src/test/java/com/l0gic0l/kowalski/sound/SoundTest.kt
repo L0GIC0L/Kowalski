@@ -2,6 +2,9 @@ package com.l0gic0l.kowalski.sound
 
 import com.l0gic0l.kowalski.data.Clip
 import com.l0gic0l.kowalski.data.Line
+import com.l0gic0l.kowalski.data.spans
+import com.l0gic0l.kowalski.data.Turn
+import com.l0gic0l.kowalski.data.Span
 import com.l0gic0l.kowalski.data.Original
 import java.io.File
 import kotlin.math.PI
@@ -76,6 +79,27 @@ class SoundTest {
         assertEquals(listOf(10_000, 0, 0, 10_000), listOf(500L, 1500L, 3500L, 4500L).map { at(mute, it) })
         val low = ground(clip.copy(original = Original.KEEP), original, null)
         assertEquals(2500, at(low, 1500))
+    }
+
+    /** Taking the voices out dulls music, so that sound is only for the times when somebody speaks. */
+    @Test fun musicStaysWholeWhereNobodySpeaks() {
+        val c = Clip("m", "M", end = 20_000, lines = listOf(Line(0, 4_000, 5_000)), heard = listOf(Span(10_000, 12_000)))
+        val g = Mixer.originalGain(c, true)
+        assertEquals("before all words", 1f, g[2_000], 0f)
+        assertTrue("in a line", (3_900..5_100).all { g[it] == 0f })
+        assertEquals("between", 1f, g[7_500], 0f)
+        assertTrue("speech that is in no line", (9_900..12_100).all { g[it] == 0f })
+        assertEquals("after", 1f, g[15_000], 0f)
+        assertTrue("nobody has listened yet", Mixer.originalGain(c.copy(heard = null), true).all { it == 0f })
+        assertEquals(listOf(Span(0, 3_000), Span(5_000, 6_000)), spans(listOf(Turn(1_500, 3_000, 1), Turn(0, 1_000, 0), Turn(5_000, 6_000, 0))))
+    }
+
+    @Test fun linesHaveRoomAroundThem() {
+        val own = listOf(Line(0, 2_000, 4_000), Line(1, 5_000, 6_000), Line(2, 12_000, 14_000))
+        val w = own.map { Mixer.window(it, own, 16_000) }
+        assertEquals("from the very beginning", 0L..4_600L, w[0])
+        assertEquals("the pause is shared", 4_600L..7_000L, w[1])
+        assertEquals("up to the very end", 11_000L..16_000L, w[2])
     }
 
     @Test fun manyLoudVoicesDoNotBreak() {

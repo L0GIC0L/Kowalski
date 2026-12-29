@@ -7,6 +7,8 @@ import com.l0gic0l.kowalski.data.Prefs
 import com.l0gic0l.kowalski.data.Said
 import com.l0gic0l.kowalski.data.Script
 import com.l0gic0l.kowalski.data.Shelf
+import com.l0gic0l.kowalski.data.Turn
+import com.l0gic0l.kowalski.data.spans
 import com.l0gic0l.kowalski.sound.Decoder
 import com.l0gic0l.kowalski.sound.Wav
 import java.io.File
@@ -29,7 +31,12 @@ class Maker(private val shelf: Shelf, private val youtube: YouTube, private val 
 
     /** A new clip out of a video that is on the phone as [raw]. */
     suspend fun make(video: Video, raw: Raw, start: Long, end: Long, onStep: (Making) -> Unit): Clip = turns.withLock {
-        val clip = Clip(UUID.randomUUID().toString(), video.title, video.by, video.link.takeIf(YouTube::knows)?.let(YouTube::clean), video.picture, start, end.coerceAtMost(start + Clip.LONGEST), made = System.currentTimeMillis())
+        val last = end.coerceAtMost(start + Clip.LONGEST)
+        // Room for what the players add before the first word and after the last one, as far as the video and the limit have some.
+        val room = minOf(Clip.ROOM, (Clip.LONGEST - (last - start)) / 2)
+        val lead = minOf(room, start)
+        val tail = minOf(room, ((video.seconds * 1000).toLong() - last).coerceAtLeast(0))
+        val clip = Clip(UUID.randomUUID().toString(), video.title, video.by, video.link.takeIf(YouTube::knows)?.let(YouTube::clean), video.picture, start - lead, last + tail, made = System.currentTimeMillis(), lead = lead, tail = tail)
         try {
             finish(clip, raw, onStep)
         } catch (e: Throwable) {
@@ -65,7 +72,7 @@ class Maker(private val shelf: Shelf, private val youtube: YouTube, private val 
         runCatching { studio.poster(video, clip.length, shelf.poster(clip)) }
         onStep(Making(Step.VOICES))
         bed(clip)
-        val done = if (clip.lines.isNotEmpty()) clip else script(clip, onStep)
+        val done = if (clip.lines.isEmpty()) script(clip, onStep) else if (clip.heard == null) hear(clip) else clip
         shelf.save(done)
         return shelf.clip(done.id) ?: done
     }
@@ -94,10 +101,30 @@ class Maker(private val shelf: Shelf, private val youtube: YouTube, private val 
         if (clip.link != null && prefs.now.captions) said = try { youtube.captions(clip.link)?.within(clip.start, clip.end) } catch (e: CancellationException) { throw e } catch (e: Exception) { Journal.note("Maker", "No captions: $e"); null }
         val sound = runInterruptible(Dispatchers.IO) { Decoder.read(shelf.video(clip), clip.length) }
         if (sound != null && said?.words.isNullOrEmpty()) said = listen { kit.words(sound) }
+        // The room around the clip is for the players, and half sentences in it are no lines.
+        val inner = clip.length - clip.lead - clip.tail
+        said = said?.within(clip.lead, clip.lead + inner)
         onStep(Making(Step.CAST))
-        val heard = if (sound != null && !said?.words.isNullOrEmpty()) listen { kit.speakers(sound) }.orEmpty() else emptyList()
-        val (lines, voices) = Script.of(said ?: Said(emptyList(), emptyList()), clip.length, heard, clip.roles.size)
-        return clip.copy(lines = lines, roles = List(voices) { clip.roles.getOrNull(it) ?: "Voice ${it + 1}" }).tidy()
+        val heard = sound?.let { listen { kit.speakers(it) } }
+        val (lines, voices) = Script.of(said ?: Said(emptyList(), emptyList()), inner, heard.orEmpty().map { Turn(it.from - clip.lead, it.to - clip.lead, it.who) }, clip.roles.size)
+        return clip.copy(heard = heard?.let(::spans) ?: clip.heard, lines = lines.map { it.copy(from = it.from + clip.lead, to = it.to + clip.lead) }, roles = List(voices) { clip.roles.getOrNull(it) ?: "Voice ${it + 1}" }).tidy()
+    }
+
+    /** The clip with the times at which somebody speaks, so that the music in between can stay as it was. */
+    private suspend fun hear(clip: Clip): Clip {
+        val sound = runInterruptible(Dispatchers.IO) { Decoder.read(shelf.video(clip), clip.length) } ?: return clip
+        return clip.copy(heard = listen { kit.speakers(sound) }?.let(::spans) ?: return clip)
+    }
+
+    /** Does that for the clips that were made before the app did. */
+    suspend fun hearOld() {
+        for (c in shelf.clips.value) if (c.heard == null && shelf.bed(c).exists()) turns.withLock {
+            try {
+                val heard = hear(c).heard ?: return
+                // It may have been edited in the meantime.
+                shelf.clip(c.id)?.let { now -> shelf.save(now.copy(heard = heard)) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { Journal.note("Maker", "Could not listen to an older clip: $e") }
+        }
     }
 
     private suspend fun <T> listen(f: () -> T?): T? = try { runInterruptible(Dispatchers.Default) { f() } } catch (e: CancellationException) { throw e } catch (e: Throwable) { Journal.note("Maker", "The kit failed: $e"); null }

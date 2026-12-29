@@ -178,6 +178,7 @@ private fun Trimmer(model: AppModel, raw: com.l0gic0l.kowalski.clip.Raw, length:
             Text("Clips of 15 to 60 seconds work best. The most is five minutes.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         KitCard(model)
+        Text("Up to ${Clip.ROOM / 1000} seconds before and after come along, as room for extra sounds.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button({ playing = false; model.make(from, to, onDone) }, enabled = to - from >= 1_000, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Icon(Icons.Rounded.ContentCut, null); Spacer(Modifier.width(8.dp)); Text("Make the clip") }
     })
 }
