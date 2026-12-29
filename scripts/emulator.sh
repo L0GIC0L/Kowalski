@@ -4,6 +4,8 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 OUT=qa-output APP=io.github.l0gic0l.kowalski
 mkdir -p $OUT
+# "Pixel Launcher isn't responding" on a slow machine would lie over the app. Crashes are found in the log all the same.
+adb shell settings put global hide_error_dialogs 1
 adb logcat -c || true
 ./gradlew connectedDebugAndroidTest --console=plain | tee $OUT/tests.txt
 result=${PIPESTATUS[0]}
