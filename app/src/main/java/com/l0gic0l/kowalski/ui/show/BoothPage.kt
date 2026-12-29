@@ -136,6 +136,7 @@ fun BoothPage(session: Session, s: Show) {
             }
             Main(session, b, live, has, enabled = video != null, onOriginal = { home = true; session.watch(line) }, onRecord = { record(line) }, onListen = { home = true; session.listen(line) })
             Text(when { b.doing == Doing.COUNTING -> "Get ready"; b.doing == Doing.RECORDING -> if (line.sound) "Now, let it out" else "Speak now"; b.doing == Doing.NOISE -> "Make your noise"; b.doing == Doing.PLAYING && b.line != null -> "This is how it sounds"; has -> "Not happy? Record it again."; else -> "Tap the microphone to record" }, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (has && line.id in b.older) TextButton({ home = true; session.swap(line) }, enabled = b.idle, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Change to the take before") }
             if (next != null) {
                 if (has) Button({ go(next); record(mine[next]) }, enabled = b.idle, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Icon(Icons.Rounded.Mic, null); Spacer(Modifier.width(8.dp)); Fitting("Good, record line ${next + 1}") }
                 if (b.recorded.isEmpty() && flow > 1) TextButton({ record(null) }, enabled = video != null && b.idle, modifier = Modifier.fillMaxWidth()) { Text("Or ${if (flow == mine.size) "all " else ""}$flow lines in one go") }
@@ -153,6 +154,7 @@ fun BoothPage(session: Session, s: Show) {
                 TextButton({ session.spread(line.id) }, enabled = !live && !same, modifier = Modifier.fillMaxWidth()) { Text(if (same) "All of your lines sound like this" else "Use this voice for all ${mine.size} lines") }
             }
         }
+        Loud(b.louds[line.id] ?: 0, !live, { session.loud(it, line.id) }) { home = true; session.taste(line) }
         FilledTonalButton({ more = !more }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Icon(if (more) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null); Spacer(Modifier.width(8.dp)); Text(if (more) "Less" else "Noises, timing and more") }
         if (more) {
             SectionTitle("Noises")
@@ -257,10 +259,26 @@ private fun Pads(session: Session, b: Booth, onRecord: () -> Unit) {
         if (own.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (n in own) InputChip(false, { tick(); session.drop(n) }, { Text(n.label) }, leadingIcon = { Text(n.emoji) }, trailingIcon = { Icon(Icons.Rounded.Close, "Delete ${n.label}", Modifier.size(20.dp).clickable { session.noises.delete(n) }) })
         }
+        b.fresh?.let { Naming(it.label, { Projector.hear(it) }, session::name) }
         val on = b.doing == Doing.NOISE
         FilledTonalButton({ tick(); if (on) session.enough() else onRecord() }, enabled = on || b.idle, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Icon(if (on) Icons.Rounded.Stop else Icons.Rounded.Mic, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (on) "Stop, that was it" else "Record a noise of your own") }
         if (b.drops.isNotEmpty()) TextButton(session::undrop) { Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Take ${b.drops.last().pad.label} back, ${b.drops.size} in all") }
     }
+}
+
+/** How loud a line is, in decibels more or less than the others. */
+@Composable
+private fun Loud(now: Int, enabled: Boolean, onPick: (Int) -> Unit, onDone: () -> Unit) = Panel {
+    Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Loudness of this line", style = MaterialTheme.typography.titleSmall); Text("For a whisper or a shout", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Text(if (now == 0) "Even" else "${if (now > 0) "+" else ""}$now dB", fontWeight = FontWeight.Bold) }
+    MiddleSlider(now, Session.MOST_LOUD, 2, "Loudness of this line", enabled = enabled, onDone = onDone, onPick = onPick)
+}
+
+/** Asks what the new noise [label] is called, and gives the name to [onDone], or null to throw it away. */
+@Composable
+internal fun Naming(label: String, onHear: () -> Unit, onDone: (String?) -> Unit) {
+    var name by rememberSaveable(label) { mutableStateOf("") }
+    AlertDialog({ onDone(name) }, title = { Text("What is it?") }, text = { OutlinedTextField(name, { name = it.take(Noises.LONGEST_NAME) }, placeholder = { Text(label) }, singleLine = true, shape = corner(18.dp)) },
+        confirmButton = { TextButton({ onDone(name) }) { Text("Keep") } }, dismissButton = { Row { TextButton(onHear) { Text("Hear it") }; TextButton({ onDone(null) }) { Text("Throw away") } } })
 }
 
 @Composable

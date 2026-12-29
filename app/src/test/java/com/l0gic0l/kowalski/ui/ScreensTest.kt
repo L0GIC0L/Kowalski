@@ -396,6 +396,15 @@ class ScreensTest {
         assertTrue(session!!.noises.all.value.isEmpty())
         assertEquals("what was dropped stays", 1, session!!.booth.value.drops.size)
         assertTrue(seat.asked.none { it is Ask.Done })
+        @Suppress("UNCHECKED_CAST") val state = com.l0gic0l.kowalski.play.Session::class.java.getDeclaredField("state").apply { isAccessible = true }.get(session) as kotlinx.coroutines.flow.MutableStateFlow<com.l0gic0l.kowalski.play.Booth>
+        rule.runOnUiThread { state.value = state.value.copy(recorded = setOf(1), older = setOf(1)) }
+        rule.onNodeWithText("Change to the take before").performScrollTo(); shot("booth-before")
+        rule.onNodeWithText("Loudness of this line").performScrollTo(); shot("booth-loud")
+        val made = session!!.noises.add(ShortArray(4_000) { 9_000 })
+        state.value = state.value.copy(fresh = made) // a dialog with a text field never comes to rest in Robolectric, PhoneTest opens it
+        session!!.name("Evil laugh")
+        assertEquals(listOf("Evil laugh"), session!!.noises.all.value.map { it.label })
+        assertEquals(null, session!!.booth.value.fresh)
     }
 
     @Test fun `a sound is added to the script`() {
@@ -425,7 +434,8 @@ class ScreensTest {
         rule.onNodeWithContentDescription("The next line").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Line 2 of 2").assertExists()
-        rule.onNodeWithText("Noises, timing and more").performScrollTo()
+        // The effects lie in a row of their own, so the page is scrolled to what is below them.
+        rule.onNodeWithContentDescription("Pitch of your voice").performScrollTo()
         rule.onAllNodesWithText("Giant").onFirst().performClick()
         rule.waitForIdle()
         assertEquals(mapOf(3 to com.l0gic0l.kowalski.sound.Effect.GIANT), session!!.booth.value.effects)

@@ -11,7 +11,7 @@ import kotlin.random.Random
 interface Noise { val label: String; val emoji: String; val sound: FloatArray }
 
 /** A noise that the person made, in a [file] of its own. */
-class OwnNoise(val file: File, override val label: String) : Noise {
+class OwnNoise(val file: File, val number: Int, override val label: String) : Noise {
     override val emoji get() = "\uD83C\uDF99\uFE0F"
     override val sound: FloatArray by lazy { runCatching { Wav.read(file).let { x -> FloatArray(x.frames) { x.data[it * x.channels] / 32768f } } }.getOrDefault(FloatArray(0)) }
 }

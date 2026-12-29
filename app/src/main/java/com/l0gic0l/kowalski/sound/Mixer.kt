@@ -7,6 +7,7 @@ import com.l0gic0l.kowalski.data.Line
 import com.l0gic0l.kowalski.data.Original
 import com.l0gic0l.kowalski.data.Span
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -52,13 +53,13 @@ object Mixer {
      * What one player hands in: the [takes] of their lines with their effects, evened out, and with the noises they dropped. One channel as
      * long as the clip, given to [out] in pieces: a line with an effect is only in memory for as long as it is heard.
      */
-    fun voice(clip: Clip, own: List<Line>, takes: Map<Int, Take>, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long = 0, part: LongRange? = null, /** Semitones up or down, by line. */ pitches: Map<Int, Int> = emptyMap(), out: (ShortArray, Int, Int) -> Unit) {
+    fun voice(clip: Clip, own: List<Line>, takes: Map<Int, Take>, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long = 0, part: LongRange? = null, /** Semitones up or down, by line. */ pitches: Map<Int, Int> = emptyMap(), /** Decibels louder or quieter, by line. */ louds: Map<Int, Int> = emptyMap(), out: (ShortArray, Int, Int) -> Unit) {
         class Sound(val at: Int, val loud: Float, val make: () -> FloatArray) { val x by lazy(make) }
         val lines = own.mapNotNull { l ->
             val take = takes[l.id] ?: return@mapNotNull null
             val w = window(l, own, clip.length)
             if (part != null && (w.first > part.last || w.last + LONGEST_ECHO < part.first)) return@mapNotNull null
-            Sound(samples(w.first), 1f) {
+            Sound(samples(w.first), 10f.pow((louds[l.id] ?: 0) / 20f)) {
                 val from = samples(w.first - shift)
                 val part = FloatArray(samples(w.last - w.first)) { i -> take[from + i] / 32768f }
                 level(part)
@@ -85,7 +86,7 @@ object Mixer {
     }
 
     /** The same as a file. */
-    fun voice(clip: Clip, own: List<Line>, takes: Map<Int, Take>, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long, to: File, part: LongRange? = null, pitches: Map<Int, Int> = emptyMap()) = Wav.Writer(to, 1, samples(clip.length)).use { w -> voice(clip, own, takes, effects, drops, shift, part, pitches, w::write) }
+    fun voice(clip: Clip, own: List<Line>, takes: Map<Int, Take>, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long, to: File, part: LongRange? = null, pitches: Map<Int, Int> = emptyMap(), louds: Map<Int, Int> = emptyMap()) = Wav.Writer(to, 1, samples(clip.length)).use { w -> voice(clip, own, takes, effects, drops, shift, part, pitches, louds, w::write) }
 
     /** Where the pieces begin that make up [part], in ms, of a sound of [size] frames. */
     private fun blocks(part: LongRange?, size: Int): IntProgression = if (part == null) 0 until size step BLOCK else samples(part.first.coerceAtLeast(0)) / BLOCK * BLOCK until samples(part.last).coerceAtMost(size) step BLOCK

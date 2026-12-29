@@ -1,5 +1,9 @@
-- Fixed: when one player had two voices at the same time, only the last recording was heard. Now each line has its own
-- Screams, laughs and other sounds can be lines too. The auto kit finds them by itself, or you add them
-- Record noises of your own and drop them in like the others
+- Fixed: when one player had two voices at the same time, only one was heard
+- Fixed: a show got stuck when everybody with lines had left
+- Screams, laughs and other sounds can be lines too. The auto kit finds them, or you add them
+- Record noises of your own and give them names
+- Go back to the take before
+- Loudness for each line
+- Hear your first voice while you record the second
 
 Works together with 3.0.0. The auto kit has a new part (29 MB) that finds sounds.

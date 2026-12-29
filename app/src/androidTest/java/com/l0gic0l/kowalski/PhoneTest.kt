@@ -6,6 +6,7 @@ import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import androidx.activity.compose.setContent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.l0gic0l.kowalski.clip.Tool
@@ -272,6 +273,25 @@ class PhoneTest {
         if (Build.VERSION.SDK_INT >= 29) withTimeout(20_000) {
             while (app.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, null, "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?", arrayOf("Request (dub)%"), null)!!.use { it.count } == 0) delay(300)
         }
+    }
+
+    /** A dialog with a text field never comes to rest in Robolectric, so it is tried here. */
+    @Test fun aNoiseGetsAName() {
+        val here = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val got = java.util.concurrent.atomic.AtomicReference<String?>()
+        val page = here.startActivitySync(android.content.Intent(here.targetContext, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        here.runOnMainSync { page.setContent { com.l0gic0l.kowalski.ui.show.Naming("Mine 1", {}) { got.set(it) } } }
+        fun all(n: android.view.accessibility.AccessibilityNodeInfo?): List<android.view.accessibility.AccessibilityNodeInfo> = if (n == null) emptyList() else listOf(n) + (0 until n.childCount).flatMap { all(n.getChild(it)) }
+        fun find(what: String, fits: (android.view.accessibility.AccessibilityNodeInfo) -> Boolean): android.view.accessibility.AccessibilityNodeInfo {
+            repeat(100) { all(here.uiAutomation.rootInActiveWindow).firstOrNull(fits)?.let { return it }; Thread.sleep(100) }
+            throw AssertionError("There is no $what")
+        }
+        find("field") { it.isEditable }.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Evil laugh") })
+        find("name in the field") { it.isEditable && it.text?.toString() == "Evil laugh" }
+        find("button") { it.isClickable && all(it).any { n -> n.text?.toString() == "Keep" } }.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+        repeat(50) { if (got.get() == null) Thread.sleep(100) }
+        here.runOnMainSync { page.finish() }
+        assertEquals("Evil laugh", got.get())
     }
 
     @Test fun roomsAreFound() = runBlocking {

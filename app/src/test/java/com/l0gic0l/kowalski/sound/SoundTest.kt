@@ -164,6 +164,17 @@ class SoundTest {
         assertTrue(loud(voice(clip, emptyList(), ShortArray(0), listOf(Drop(own, 2000))), 2100, 2700) > 0.1f)
         at.add(n); at.delete(own)
         assertEquals(listOf("Mine 2"), at.all.value.map { it.label })
+        at.rename(at.all.value[0], "  Evil/laugh! "); at.rename(at.all.value[0], "/")
+        val folder = at.all.value[0].file.parentFile!!
+        assertEquals("the name is there the next time too", listOf(2 to "Evillaugh!"), com.l0gic0l.kowalski.play.Noises(folder).all.value.map { it.number to it.label })
+        folder.deleteRecursively()
+    }
+
+    @Test fun aLineCanBeLouder() {
+        val take = ShortArray(samples(6000)).also { shorts(tone(440f, 800, 0.2f)).copyInto(it, samples(1100)) }
+        fun at(by: Int) = temp().let { Mixer.voice(clip, listOf(lines[0]), all(lines, take), emptyMap(), emptyList(), 0, it, louds = mapOf(0 to by)); loud(Wav.read(it).data, 1200, 1800) }
+        assertEquals(at(0) / 2, at(-6), 0.01f)
+        assertTrue("${at(12)}", at(12) > at(0) * 1.8f)
     }
 
     /** How much of a tone of [hz] there is from 1.2 to 1.8 s. */
