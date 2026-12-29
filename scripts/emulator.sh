@@ -39,8 +39,17 @@ tap() {
   echo "::error::There is no '$1' on the screen"; screen | grep -oP 'text="\K[^"]+'; adb exec-out screencap -p >$OUT/missing.png; adb logcat -d | grep -E ' (Finder|Guest|Session|AndroidRuntime) *:' | tail -n 40; exit 1
 }
 sees() { for _ in $(seq 20); do screen | grep -q "$1" && return; sleep 1; done; return 1; }
-# A sheet that is just sliding in may not hear the first BACK.
-unname() { sees "Your name" || return 0; for _ in 1 2 3 4 5; do adb shell input keyevent BACK; sleep 2; screen | grep -q "Your name" || return 0; done; }
+# Closes the page that asks for a name. The stage also says "Your name", so only without the rest of the stage is it that page.
+# While it is just sliding in it may not hear BACK.
+unname() {
+  sees "Your name" || return 0
+  for _ in 1 2 3 4 5; do
+    ui=$(screen)
+    grep -q "Host a show" <<<"$ui" && return
+    grep -q "Your name" <<<"$ui" && adb shell input keyevent BACK
+    sleep 2
+  done
+}
 adb shell am start -W -n $APP/com.l0gic0l.kowalski.MainActivity
 # The first start asks for a name.
 unname
