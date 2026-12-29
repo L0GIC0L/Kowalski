@@ -10,17 +10,25 @@ import android.media.AudioTimestamp
 import android.media.MediaRecorder
 import com.l0gic0l.kowalski.clip.Trouble
 import com.l0gic0l.kowalski.sound.RATE
+import com.l0gic0l.kowalski.sound.Take
 import com.l0gic0l.kowalski.sound.samples
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
 /** What the microphone heard. [at] is the time of the clip, in ms, at which it begins. */
 class Heard(val data: ShortArray, private val count: Int, val at: Double) {
-    /** Puts the part of it that belongs into [window] in its place in [take]. [nudge] moves it, in ms. */
-    fun into(take: ShortArray, window: LongRange, nudge: Int) {
+    /** The part of it that belongs into [window], and a little around that for when it is moved later. [nudge] moves it now, in ms. */
+    fun cut(window: LongRange, nudge: Int): Take {
         val shift = ((at + nudge) * RATE / 1000).toInt()
-        for (i in samples(window.first) until samples(window.last).coerceAtMost(take.size)) take[i] = if (i - shift in 0 until count) data[i - shift] else 0
+        val from = samples(window.first - AROUND)
+        return Take(from, ShortArray(samples(window.last + AROUND) - from) { i -> if (from + i - shift in 0 until count) data[from + i - shift] else 0 })
     }
+
+    /** All of it. */
+    fun all(): ShortArray = data.copyOf(count)
+
+    /** As far as a player can move their voice, in ms. */
+    companion object { const val AROUND = 500L }
 }
 
 /** Records, and knows to the millisecond when each sample was heard. */

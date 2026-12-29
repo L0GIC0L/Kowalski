@@ -1,6 +1,9 @@
 package com.l0gic0l.kowalski.clip
 
 import android.content.Context
+import com.k2fsa.sherpa.onnx.AudioTagging
+import com.k2fsa.sherpa.onnx.AudioTaggingConfig
+import com.k2fsa.sherpa.onnx.AudioTaggingModelConfig
 import com.k2fsa.sherpa.onnx.FastClusteringConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
@@ -12,7 +15,9 @@ import com.k2fsa.sherpa.onnx.OfflineSpeakerSegmentationModelConfig
 import com.k2fsa.sherpa.onnx.OfflineSpeakerSegmentationPyannoteModelConfig
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
 import com.l0gic0l.kowalski.data.Journal
+import com.l0gic0l.kowalski.data.Noted
 import com.l0gic0l.kowalski.data.Said
+import com.l0gic0l.kowalski.data.Sounds
 import com.l0gic0l.kowalski.data.Turn
 import com.l0gic0l.kowalski.sound.Pcm
 import com.l0gic0l.kowalski.sound.RATE
@@ -57,6 +62,10 @@ enum class Tool(val label: String, val about: String, val bytes: Long, val url: 
         "Speaker matcher", "Tells one voice from another, for the casting", 29_596_979,
         "$MODELS/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx", "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5", listOf("model.onnx"),
     ),
+    SOUNDS(
+        "Sound finder", "Notices screams, laughs, animals and other sounds without words", 28_531_989,
+        "$MODELS/audio-tagging-models/sherpa-onnx-ced-tiny-audio-tagging-2024-04-19.tar.bz2", "84baf315b57d61aa69480c4fee878dab54cbc7be3e877db334e65d8b087e23c3", listOf("model.int8.onnx", "class_labels_indices.csv"),
+    ),
 }
 private const val MODELS = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 
@@ -77,10 +86,10 @@ class Kit(context: Context, private val client: () -> OkHttpClient, private val 
 
     private val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
 
-    /** Fetches what is missing. A download that broke off goes on where it was. */
-    fun fetch() {
+    /** Fetches what is missing of [tools]. A download that broke off goes on where it was. */
+    fun fetch(tools: List<Tool> = Tool.entries) {
         if (going.value.let { it != null && it.trouble == null }) return
-        val wanted = Tool.entries.filter { it !in have.value }
+        val wanted = tools.filter { it !in have.value }
         val whole = wanted.sumOf { it.bytes }.coerceAtLeast(1).toFloat()
         going.value = Getting()
         job = scope.launch {
@@ -183,6 +192,21 @@ class Kit(context: Context, private val client: () -> OkHttpClient, private val 
         ))
         try {
             return engine.process(small(from)).map { Turn((it.start * 1000).toLong(), (it.end * 1000).toLong(), it.speaker) }
+        } finally { engine.release() }
+    }
+
+    /** Sounds without words in [mono], which is at [SMALL], or null without the part for it. */
+    fun sounds(mono: FloatArray): List<Noted>? {
+        if (Tool.SOUNDS !in have.value) return null
+        val engine = AudioTagging(null, AudioTaggingConfig(AudioTaggingModelConfig(ced = path(Tool.SOUNDS, "model.int8.onnx"), numThreads = threads), path(Tool.SOUNDS, "class_labels_indices.csv"), 40))
+        try {
+            val wide = (Sounds.WINDOW * SMALL / 1000).toInt()
+            val step = (Sounds.STEP * SMALL / 1000).toInt()
+            return Sounds.of((0..(mono.size - wide).coerceAtLeast(0) step step).map { from ->
+                if (Thread.interrupted()) throw InterruptedException()
+                val stream = engine.createStream()
+                try { stream.acceptWaveform(mono.copyOfRange(from, minOf(from + wide, mono.size)), SMALL); engine.compute(stream).associate { it.index to it.prob } } finally { stream.release() }
+            })
         } finally { engine.release() }
     }
 

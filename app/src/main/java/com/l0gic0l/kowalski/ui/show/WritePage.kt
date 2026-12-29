@@ -69,7 +69,7 @@ fun WritePage(session: Session, s: Show) {
             LaunchedEffect(text) { if (text != s.words[l.id].orEmpty()) { delay(350); seat.ask(Ask.Write(l.id, text)) } }
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("${clip.roleName(l.role)}, ${"%.1f".format((l.to - l.from) / 1000f)} seconds", style = MaterialTheme.typography.labelLarge, color = voiceTint(s.player(seat.me)?.seat ?: 0).strong); Text(l.text.ifBlank { "(no words)" }, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Column(Modifier.weight(1f)) { Text("${clip.roleName(l.role)}, ${"%.1f".format((l.to - l.from) / 1000f)} seconds", style = MaterialTheme.typography.labelLarge, color = voiceTint(s.player(seat.me)?.seat ?: 0).strong); Text(l.read().ifBlank { "(no words)" }, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     IconButton({ session.watch(l) }) { Icon(Icons.Rounded.PlayArrow, "Watch this line") }
                 }
                 OutlinedTextField(text, { text = it.take(200) }, Modifier.fillMaxWidth(), placeholder = { Text("What do they say now?") }, shape = corner(16.dp), enabled = !done, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next))

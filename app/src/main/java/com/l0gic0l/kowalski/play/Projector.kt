@@ -18,7 +18,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.l0gic0l.kowalski.game.Cue
-import com.l0gic0l.kowalski.sound.Pad
+import com.l0gic0l.kowalski.sound.Noise
 import com.l0gic0l.kowalski.sound.RATE
 import java.io.File
 import kotlin.math.abs
@@ -86,8 +86,9 @@ class Projector(context: Context) {
 
     companion object {
         /** Plays the noise of [pad] once. */
-        fun hear(pad: Pad) {
+        fun hear(pad: Noise) {
             val x = pad.sound
+            if (x.isEmpty()) return
             runCatching {
                 val t = AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
                     .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())

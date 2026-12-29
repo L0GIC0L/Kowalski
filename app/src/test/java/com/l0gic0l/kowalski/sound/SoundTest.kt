@@ -54,7 +54,7 @@ class SoundTest {
         assertTrue("in the middle nothing changes", tuned(x, 0) === x)
         // The slider and an effect go together.
         val take = ShortArray(samples(6000)).also { shorts(tone(300f, 800, 0.3f)).copyInto(it, samples(1100)) }
-        val v = temp().let { Mixer.voice(clip, listOf(lines[0]), take, emptyMap(), emptyList(), 0, it, pitches = mapOf(0 to 12)); Wav.read(it).data }
+        val v = temp().let { Mixer.voice(clip, listOf(lines[0]), all(lines, take), emptyMap(), emptyList(), 0, it, pitches = mapOf(0 to 12)); Wav.read(it).data }
         assertEquals(600f, hz(FloatArray(samples(500)) { v[samples(1200) + it] / 32768f }), 30f)
     }
 
@@ -69,7 +69,8 @@ class SoundTest {
 
     private fun temp() = File.createTempFile("sound", ".wav").apply { deleteOnExit() }
     private fun file(x: Pcm) = temp().also { Wav.write(it, x) }
-    private fun voice(clip: Clip, own: List<Line>, take: ShortArray, drops: List<Drop> = emptyList(), shift: Long = 0): ShortArray = temp().let { Mixer.voice(clip, own, take, emptyMap(), drops, shift, it); Wav.read(it).data }
+    private fun all(own: List<Line>, take: ShortArray) = own.associate { it.id to Take(0, take) }
+    private fun voice(clip: Clip, own: List<Line>, take: ShortArray, drops: List<Drop> = emptyList(), shift: Long = 0): ShortArray = temp().let { Mixer.voice(clip, own, all(own, take), emptyMap(), drops, shift, it); Wav.read(it).data }
     private fun ground(clip: Clip, original: Pcm?, bed: Pcm?): Pcm = temp().let { Mixer.ground(clip, original?.let(::file), bed?.let(::file), it); Wav.read(it) }
 
     private val lines = listOf(Line(0, 1000, 2000), Line(1, 3000, 4000, role = 1), Line(2, 4200, 4800, role = Line.ORIGINAL))
@@ -134,15 +135,56 @@ class SoundTest {
         val x = Wav.read(out).data
         fun part(hz: Float): Double { var a = 0.0; var b = 0.0; for (i in samples(1200) until samples(1800)) { val t = 2 * PI * hz * i / RATE; a += x[2 * i] * kotlin.math.sin(t); b += x[2 * i] * kotlin.math.cos(t) }; return kotlin.math.sqrt(a * a + b * b) / samples(600) / 32768 }
         assertTrue("${part(300f)} and ${part(470f)}", part(300f) > 0.05 && part(470f) > 0.05 && part(380f) < 0.01)
-        // One player with both lines has one microphone, and is not twice as loud.
-        assertEquals(loud(voice(c, listOf(both[0]), say(300f)), 1200, 1800), loud(voice(c, both, say(300f)), 1200, 1800), 0.001f)
     }
+
+    @Test fun oneSpeaksTwoVoicesAtOnce() {
+        val both = listOf(Line(0, 1000, 2000), Line(1, 1000, 2000, role = 1))
+        val c = clip.copy(lines = both)
+        // Heard from 200 ms into the clip on, as a microphone never starts exactly at its beginning.
+        fun heard(hz: Float) = com.l0gic0l.kowalski.play.Heard(ShortArray(samples(5000)).also { shorts(tone(hz, 1000)).copyInto(it, samples(800)) }, samples(5000), 200.0)
+        val takes = mapOf(0 to heard(300f).cut(Mixer.window(both[0], both, c.length), 0), 1 to heard(470f).cut(Mixer.window(both[1], both, c.length), 0))
+        fun said(shift: Long = 0) = temp().let { Mixer.voice(c, both, takes, emptyMap(), emptyList(), shift, it); Wav.read(it).data }
+        val x = said()
+        assertTrue("${strength(x, 300f)} and ${strength(x, 470f)}", strength(x, 300f) > 0.05 && strength(x, 470f) > 0.05)
+        assertTrue("moved later", said(400).let { loud(it, 1050, 1350) < 0.02f && strength(it, 300f) > 0.02 })
+        assertEquals("in one go only one of them", listOf(both[0]), Mixer.apart(both))
+        assertEquals("one after the other all of them", 2, Mixer.apart(listOf(lines[0], lines[1])).size)
+        assertTrue(Mixer.timing(both, Mixer.flat(both, takes, c.length), c.length) > 80)
+    }
+
+    @Test fun ownNoisesAreCutAndEvenedOut() {
+        val x = ShortArray(RATE * 3).also { shorts(tone(700f, 800, 0.1f)).copyInto(it, RATE) }
+        val n = Mixer.noise(x)!!
+        assertEquals(800f, n.size * 1000f / RATE, 60f)
+        assertEquals(0.7f, n.maxOf { abs(it.toInt()) } / 32768f, 0.05f)
+        assertEquals(null, Mixer.noise(ShortArray(RATE)))
+        val at = com.l0gic0l.kowalski.play.Noises(File.createTempFile("noises", "").apply { delete(); deleteOnExit() })
+        val own = at.add(n)
+        assertEquals("Mine 1", own.label); assertEquals(n.size, own.sound.size)
+        assertTrue(loud(voice(clip, emptyList(), ShortArray(0), listOf(Drop(own, 2000))), 2100, 2700) > 0.1f)
+        at.add(n); at.delete(own)
+        assertEquals(listOf("Mine 2"), at.all.value.map { it.label })
+        at.rename(at.all.value[0], "  Evil/laugh! "); at.rename(at.all.value[0], "/")
+        val folder = at.all.value[0].file.parentFile!!
+        assertEquals("the name is there the next time too", listOf(2 to "Evillaugh!"), com.l0gic0l.kowalski.play.Noises(folder).all.value.map { it.number to it.label })
+        folder.deleteRecursively()
+    }
+
+    @Test fun aLineCanBeLouder() {
+        val take = ShortArray(samples(6000)).also { shorts(tone(440f, 800, 0.2f)).copyInto(it, samples(1100)) }
+        fun at(by: Int) = temp().let { Mixer.voice(clip, listOf(lines[0]), all(lines, take), emptyMap(), emptyList(), 0, it, louds = mapOf(0 to by)); loud(Wav.read(it).data, 1200, 1800) }
+        assertEquals(at(0) / 2, at(-6), 0.01f)
+        assertTrue("${at(12)}", at(12) > at(0) * 1.8f)
+    }
+
+    /** How much of a tone of [hz] there is from 1.2 to 1.8 s. */
+    private fun strength(x: ShortArray, hz: Float, channels: Int = 1): Double { var a = 0.0; var b = 0.0; for (i in samples(1200) until samples(1800)) { val t = 2 * PI * hz * i / RATE; a += x[channels * i] * kotlin.math.sin(t); b += x[channels * i] * kotlin.math.cos(t) }; return kotlin.math.sqrt(a * a + b * b) / samples(600) / 32768 }
 
     @Test fun aPieceOfTheMixIsLikeTheWhole() {
         val long = clip.copy(end = 20_000, lines = List(9) { Line(it, it * 2_000L + 500, it * 2_000L + 2_000) })
         val take = ShortArray(samples(20_000)) { (6_000 * kotlin.math.sin(it * 0.05)).toInt().toShort() }
         val g = file(Pcm(2, ShortArray(samples(20_000) * 2) { (it % 3_000).toShort() }))
-        fun mixed(part: LongRange?): ShortArray { val v = temp(); val o = temp(); Mixer.voice(long, long.lines, take, emptyMap(), emptyList(), 0, v, part); Mixer.mix(g, listOf(v), o, part); return Wav.read(o).data }
+        fun mixed(part: LongRange?): ShortArray { val v = temp(); val o = temp(); Mixer.voice(long, long.lines, all(long.lines, take), emptyMap(), emptyList(), 0, v, part); Mixer.mix(g, listOf(v), o, part); return Wav.read(o).data }
         val whole = mixed(null)
         val piece = mixed(8_000L..12_000L)
         assertEquals(whole.size, piece.size)
@@ -158,7 +200,7 @@ class SoundTest {
         val behind = temp()
         Wav.Writer(behind, 2, size).use { w -> val part = ShortArray(BLOCK * 2) { 1_000 }; repeat(size / BLOCK + 1) { w.write(part) } }
         val first = temp()
-        Mixer.voice(long, long.lines, take, long.lines.associate { it.id to Effect.real[it.id % Effect.real.size] }, emptyList(), 0, first)
+        Mixer.voice(long, long.lines, all(long.lines, take), long.lines.associate { it.id to Effect.real[it.id % Effect.real.size] }, emptyList(), 0, first)
         assertEquals(44L + size * 2, first.length())
         assertTrue(first.length() <= Wav.MOST_BYTES)
         val ground = temp()

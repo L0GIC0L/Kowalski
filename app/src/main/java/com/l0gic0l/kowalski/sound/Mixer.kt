@@ -7,8 +7,12 @@ import com.l0gic0l.kowalski.data.Line
 import com.l0gic0l.kowalski.data.Original
 import com.l0gic0l.kowalski.data.Span
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+
+/** What was recorded for one line. [at] is the place in the clip, in samples, where [data] begins. Around it there is silence. */
+class Take(val at: Int, val data: ShortArray) { operator fun get(i: Int): Short = data.getOrElse(i - at) { 0 } }
 
 /** Puts dubs together. Knows nothing of Android, so that it can be tested on its own. */
 object Mixer {
@@ -23,10 +27,13 @@ object Mixer {
     /** No effect sounds on for longer than this after a line. */
     private const val LONGEST_ECHO = 3_000L
 
-    /** When the microphone counts for [line], so that it does not run into the next of the [own] lines. */
+    /**
+     * When the microphone counts for [line], so that it does not run into the next of the [own] lines. Those that are
+     * said at the same time do not matter, as each line has a recording of its own.
+     */
     fun window(line: Line, own: List<Line>, length: Long): LongRange {
-        val next = own.filter { it.from > line.from }.minOfOrNull { it.from }
-        val last = own.filter { it.from < line.from }.maxOfOrNull { it.to }
+        val next = own.filter { it.from >= line.to }.minOfOrNull { it.from }
+        val last = own.filter { it.to <= line.from }.maxOfOrNull { it.to }
         // The pause between two lines is shared, more of it going to the end of the first.
         fun share(from: Long, to: Long) = from + (to - from).coerceAtLeast(0) * 3 / 5
         val from = if (last == null) (if (line.from <= EDGE) 0 else line.from - EARLY) else maxOf(line.from - EARLY, share(last, line.from))
@@ -34,22 +41,27 @@ object Mixer {
         return minOf(line.from, from).coerceAtLeast(0)..maxOf(line.to, to).coerceAtMost(length)
     }
 
+    /** The [own] lines that one person can say in one go: none of them at the same time as another. */
+    fun apart(own: List<Line>): List<Line> = own.sortedBy { it.from }.fold(emptyList()) { all, l -> if (all.any { it.meets(l) }) all else all + l }
+
+    /** All that was recorded for the [own] lines as one sound, to look at. Where two are said at once the louder one counts. */
+    fun flat(own: List<Line>, takes: Map<Int, Take>, length: Long): ShortArray = ShortArray(samples(length)).also { out ->
+        for (l in own) { val t = takes[l.id] ?: continue; val w = window(l, own, length); for (i in samples(w.first) until samples(w.last).coerceAtMost(out.size)) if (abs(t[i].toInt()) > abs(out[i].toInt())) out[i] = t[i] }
+    }
+
     /**
-     * What one player hands in: the [take] with its effects, evened out, and with the noises they dropped. One channel as
+     * What one player hands in: the [takes] of their lines with their effects, evened out, and with the noises they dropped. One channel as
      * long as the clip, given to [out] in pieces: a line with an effect is only in memory for as long as it is heard.
      */
-    fun voice(clip: Clip, own: List<Line>, take: ShortArray, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long = 0, part: LongRange? = null, /** Semitones up or down, by line. */ pitches: Map<Int, Int> = emptyMap(), out: (ShortArray, Int, Int) -> Unit) {
+    fun voice(clip: Clip, own: List<Line>, takes: Map<Int, Take>, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long = 0, part: LongRange? = null, /** Semitones up or down, by line. */ pitches: Map<Int, Int> = emptyMap(), /** Decibels louder or quieter, by line. */ louds: Map<Int, Int> = emptyMap(), out: (ShortArray, Int, Int) -> Unit) {
         class Sound(val at: Int, val loud: Float, val make: () -> FloatArray) { val x by lazy(make) }
-        // Two lines of one player at the same time are one sound of one microphone, which must not be heard twice.
-        var heard = 0L
-        val lines = own.sortedBy { it.from }.mapNotNull { l ->
-            val w = window(l, own, clip.length).let { maxOf(it.first, heard)..it.last }
-            if (w.last - w.first < 20) return@mapNotNull null
-            heard = w.last
+        val lines = own.mapNotNull { l ->
+            val take = takes[l.id] ?: return@mapNotNull null
+            val w = window(l, own, clip.length)
             if (part != null && (w.first > part.last || w.last + LONGEST_ECHO < part.first)) return@mapNotNull null
-            Sound(samples(w.first), 1f) {
+            Sound(samples(w.first), 10f.pow((louds[l.id] ?: 0) / 20f)) {
                 val from = samples(w.first - shift)
-                val part = FloatArray(samples(w.last - w.first)) { i -> take.getOrElse(from + i) { 0 } / 32768f }
+                val part = FloatArray(samples(w.last - w.first)) { i -> take[from + i] / 32768f }
                 level(part)
                 edges(part)
                 (effects[l.id] ?: Effect.NONE).on(tuned(part, pitches[l.id] ?: 0))
@@ -74,7 +86,7 @@ object Mixer {
     }
 
     /** The same as a file. */
-    fun voice(clip: Clip, own: List<Line>, take: ShortArray, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long, to: File, part: LongRange? = null, pitches: Map<Int, Int> = emptyMap()) = Wav.Writer(to, 1, samples(clip.length)).use { w -> voice(clip, own, take, effects, drops, shift, part, pitches, w::write) }
+    fun voice(clip: Clip, own: List<Line>, takes: Map<Int, Take>, effects: Map<Int, Effect>, drops: List<Drop>, shift: Long, to: File, part: LongRange? = null, pitches: Map<Int, Int> = emptyMap(), louds: Map<Int, Int> = emptyMap()) = Wav.Writer(to, 1, samples(clip.length)).use { w -> voice(clip, own, takes, effects, drops, shift, part, pitches, louds, w::write) }
 
     /** Where the pieces begin that make up [part], in ms, of a sound of [size] frames. */
     private fun blocks(part: LongRange?, size: Int): IntProgression = if (part == null) 0 until size step BLOCK else samples(part.first.coerceAtLeast(0)) / BLOCK * BLOCK until samples(part.last).coerceAtMost(size) step BLOCK
@@ -89,6 +101,19 @@ object Mixer {
         val most = x.maxOf { abs(it) }
         val g = (0.2f / voice).coerceIn(0.3f, 9f)
         for (i in x.indices) { val y = x[i] * g; x[i] = if (most * g <= 0.95f) y else soft(y) }
+    }
+
+    /** A noise that somebody made, from where it begins to where it ends, about as loud as the noises of the app. Null when there is nothing. */
+    fun noise(x: ShortArray): ShortArray? {
+        val frame = RATE / 50
+        val loud = FloatArray(x.size / frame) { k -> var most = 0; for (i in k * frame until (k + 1) * frame) most = maxOf(most, abs(x[i].toInt())); most / 32768f }
+        val most = loud.maxOrNull() ?: return null
+        if (most < 0.01f) return null
+        val first = loud.indexOfFirst { it > most * 0.12f }
+        val last = loud.indexOfLast { it > most * 0.06f }
+        val part = FloatArray((last + 1 - first) * frame) { x[first * frame + it] / 32768f * 0.7f / most }
+        edges(part)
+        return ShortArray(part.size) { short(part[it]) }
     }
 
     private fun edges(x: FloatArray) { val n = minOf(RATE / 100, x.size / 2); for (i in 0 until n) { val g = i / n.toFloat(); x[i] *= g; x[x.size - 1 - i] *= g } }

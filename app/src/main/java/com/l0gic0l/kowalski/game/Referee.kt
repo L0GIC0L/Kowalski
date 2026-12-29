@@ -77,7 +77,7 @@ object Referee {
             is Ask.Play -> if (s.phase != Phase.SCREEN && s.phase != Phase.VOTE && s.phase != Phase.RESULTS) s else s.copy(cue = ask.cue)
             is Ask.Kick -> if (ask.player == s.host) s else onward(s.copy(players = s.players.filter { it.id != ask.player }, claims = s.claims.filterValues { it != ask.player }, wishes = s.wishes - ask.player), now)
             is Ask.Lock -> s.copy(locked = ask.on)
-            Ask.Lobby -> s.copy(phase = Phase.LOBBY, cast = emptyMap(), words = emptyMap(), surprise = emptyMap(), votes = emptyMap(), cheers = emptyMap(), claims = emptyMap(), cue = null, until = null, trouble = null, players = s.players.filter { it.here }.map { it.copy(done = false, gained = 0, timing = 0, seated = false) })
+            Ask.Lobby -> lobby(s)
         }
     }
 
@@ -100,10 +100,13 @@ object Referee {
 
     private fun record(s: Show, now: Long) = s.copy(phase = Phase.RECORD, until = deadline(s, now), players = s.players.map { it.copy(done = false, busy = Busy.NOTHING, got = 0) })
 
+    private fun lobby(s: Show) = s.copy(phase = Phase.LOBBY, cast = emptyMap(), words = emptyMap(), surprise = emptyMap(), votes = emptyMap(), cheers = emptyMap(), claims = emptyMap(), wishes = s.wishes.filterKeys { s.player(it)?.here == true }, cue = null, until = null, trouble = null, players = s.players.filter { it.here }.map { it.copy(done = false, gained = 0, timing = 0, seated = false) })
+
     /** The next phase, once nobody has to be waited for. */
     private fun onward(s: Show, now: Long): Show = when (s.phase) {
-        Phase.WRITE -> if (s.working.isNotEmpty() && s.waiting.isEmpty()) record(s, now) else s
-        Phase.RECORD -> if (s.working.isNotEmpty() && s.waiting.isEmpty()) s.copy(phase = Phase.MIX, until = null) else s
+        Phase.WRITE -> if (s.waiting.isNotEmpty()) s else if (s.working.isNotEmpty()) record(s, now) else lobby(s)
+        // Who has handed in and left is heard all the same. When everybody left without a word there is nothing to go on with.
+        Phase.RECORD -> if (s.waiting.isNotEmpty()) s else if (s.players.any { it.done && it.id in s.cast.values }) s.copy(phase = Phase.MIX, until = null) else lobby(s)
         Phase.VOTE -> if (s.present.all { it.id in s.votes }) results(s) else s
         else -> s
     }

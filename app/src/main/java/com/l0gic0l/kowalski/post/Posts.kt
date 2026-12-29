@@ -177,7 +177,7 @@ class Posts(private val at: File, private val shelf: Shelf, private val maker: M
             }
             studio.join(video, wav, to) { tell(0.6f + it * 0.4f) }
             runCatching { studio.poster(to, clip.length, poster) }
-            val dub = Dub("post-${idOf(id)}-${System.currentTimeMillis()}", clip.title, r.answers.map { "${it.face} ${it.name}" }, System.currentTimeMillis(), clip.length, clip.lines.filter { it.text.isNotBlank() }.map { l -> Caption(l.from, l.to, l.text.trim(), l.role.takeIf { l.dubbed }) })
+            val dub = Dub("post-${idOf(id)}-${System.currentTimeMillis()}", clip.title, r.answers.map { "${it.face} ${it.name}" }, System.currentTimeMillis(), clip.length, clip.lines.filter { it.text.isNotBlank() }.map { l -> Caption(l.from, l.to, l.read().trim(), l.role.takeIf { l.dubbed }) })
             withContext(Dispatchers.IO) { shelf.add(dub, to, poster) }
             change(id) { copy(dub = dub.id) }
             dub

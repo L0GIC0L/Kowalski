@@ -4,6 +4,8 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 OUT=qa-output APP=io.github.l0gic0l.kowalski
 mkdir -p $OUT
+# "Pixel Launcher isn't responding" on a slow machine would lie over the app. Crashes are found in the log all the same.
+adb shell settings put global hide_error_dialogs 1
 adb logcat -c || true
 ./gradlew connectedDebugAndroidTest --console=plain | tee $OUT/tests.txt
 result=${PIPESTATUS[0]}
@@ -70,3 +72,25 @@ echo "Joining with the code"
 adb shell am start -W -a android.intent.action.VIEW -d "kowalski://join/$code" -p $GUEST
 sees "2 of 8 players" || { echo "::error::Joining with the code failed"; tap "2 of 8 players"; }
 echo "One copy of the release build joined the other"
+
+# Whatever somebody taps, the app must not fall over. Each run taps other things, and the seed is printed to do it again.
+# No keys of the system, and what is only slow does not count, as the emulator is.
+SEED=${GITHUB_RUN_NUMBER:-1}
+adb shell am force-stop $GUEST
+for turn in 1 2; do
+  echo "Random taps with the seed $SEED$turn"
+  adb logcat -c
+  adb shell am start -W -n $APP/com.l0gic0l.kowalski.MainActivity >/dev/null
+  adb shell monkey -p $APP -s $SEED$turn --pct-syskeys 0 --pct-appswitch 2 --pct-anyevent 0 --throttle 60 --ignore-timeouts --ignore-security-exceptions 4000 >$OUT/monkey$turn.txt 2>&1
+  code=$?
+  tail -n 3 $OUT/monkey$turn.txt
+  if [ $code != 0 ] || grep -q "// CRASH: $APP" $OUT/monkey$turn.txt || adb logcat -d | grep -A 3 'FATAL EXCEPTION' | grep -q "$APP"; then
+    echo "::error::Random taps brought the app down"
+    grep -A 40 '// CRASH' $OUT/monkey$turn.txt | head -n 60; adb logcat -d | grep -A 40 'FATAL EXCEPTION' | head -n 60
+    adb exec-out screencap -p >$OUT/monkey.png
+    exit 1
+  fi
+  # From the first page the next time.
+  adb shell am force-stop $APP
+done
+echo "Random taps did no harm"

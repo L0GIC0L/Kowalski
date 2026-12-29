@@ -68,7 +68,7 @@ internal fun settingsPages(p: UiPrefs, model: AppModel, there: Set<Tool> = empty
             group("When videos do not arrive") { action("Update yt-dlp", "It also looks for itself every week", Icons.Rounded.SystemUpdateAlt) { model.updateYouTube() } },
         )),
         SettingPage("kit", "Auto kit", Icons.Rounded.AutoAwesome, 85f, listOf(group(null) {
-            if (there.size < Tool.entries.size) row("Get the auto kit", "Download voice removal, captions, speakers") { KitCard(model) }
+            if (there.size < Tool.entries.size) row("Get the auto kit", "Download voice removal, captions, speakers, sounds") { KitCard(model) }
             for (t in Tool.entries.filter { it in there }) row(t.label, t.about) { RowFrame(t.label, t.about, Icons.Rounded.CheckCircle, active = true) }
             if (there.isNotEmpty()) action("Delete the auto kit", "Frees about ${megabytes(there.sumOf { it.bytes })}", Icons.Rounded.Delete, act.clearKit)
         })),

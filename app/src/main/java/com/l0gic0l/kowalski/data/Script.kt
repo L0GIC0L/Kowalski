@@ -92,12 +92,12 @@ object Script {
     }
 
     /** A new line at [at]. Where somebody speaks already, it goes to a voice that is silent then. Null when all of them speak, or at the very end. */
-    fun add(clip: Clip, at: Long): Clip? {
+    fun add(clip: Clip, at: Long, sound: Boolean = false): Clip? {
         val busy = clip.lines.any { at in it.from until it.to }
         // In a gap the line fills it up and does not run into the next one.
         val end = minOf(clip.length, at + 2_500, if (busy) clip.length else clip.lines.filter { it.from >= at }.minOfOrNull { it.from } ?: clip.length)
         if (end - at < Clip.SHORTEST) return null
-        val line = Line(id(clip), at, end)
+        val line = Line(id(clip), at, end, sound = sound)
         return put(clip, line.copy(role = if (busy) silent(clip, line).firstOrNull() ?: return null else 0))
     }
 

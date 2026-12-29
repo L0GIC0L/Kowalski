@@ -25,8 +25,9 @@ import com.l0gic0l.kowalski.sound.Decoder
 import com.l0gic0l.kowalski.sound.Drop
 import com.l0gic0l.kowalski.sound.Effect
 import com.l0gic0l.kowalski.sound.Mixer
-import com.l0gic0l.kowalski.sound.Pad
-import com.l0gic0l.kowalski.sound.samples
+import com.l0gic0l.kowalski.sound.Noise
+import com.l0gic0l.kowalski.sound.OwnNoise
+import com.l0gic0l.kowalski.sound.Take
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -57,7 +58,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
-enum class Doing { NOTHING, COUNTING, RECORDING, PLAYING, WORKING, SENDING }
+enum class Doing { NOTHING, COUNTING, RECORDING, /** A noise, and no line. */ NOISE, PLAYING, WORKING, SENDING }
 
 /** What one player has made in this round, and what their phone is doing just now. */
 data class Booth(
@@ -70,6 +71,12 @@ data class Booth(
     val effects: Map<Int, Effect> = emptyMap(),
     /** How much higher or lower the voice is in a line, in semitones. */
     val pitches: Map<Int, Int> = emptyMap(),
+    /** How much louder or quieter a line is, in decibels. */
+    val louds: Map<Int, Int> = emptyMap(),
+    /** Lines with a recording from before the one that counts. */
+    val older: Set<Int> = emptySet(),
+    /** A noise that was made just now and has no name yet. */
+    val fresh: OwnNoise? = null,
     val drops: List<Drop> = emptyList(),
     /** Moves everything that was recorded, in ms. */
     val shift: Int = 0,
@@ -88,8 +95,11 @@ class Session(
 
     private val state = MutableStateFlow(Booth())
     val booth: StateFlow<Booth> = state.asStateFlow()
-    private var take = ShortArray(0)
-    /** The loudest of short pieces of the take, to draw. */
+    /** What was recorded, by line, so that one player can be two voices at the same time. */
+    @Volatile private var takes = emptyMap<Int, Take>()
+    /** What the last recording of each line took the place of. */
+    private var olds = emptyMap<Int, Take>()
+    /** The loudest of short pieces of all takes, to draw. */
     private val drawn = MutableStateFlow(FloatArray(0))
     val wave: StateFlow<FloatArray> = drawn.asStateFlow()
     private var mic: Mic? = null
@@ -110,6 +120,8 @@ class Session(
     /** The dub on the shelf, once it is one file that can be shared. */
     private val shelved = MutableStateFlow<Dub?>(null)
     val saved: StateFlow<Dub?> = shelved.asStateFlow()
+
+    val noises by lazy { Noises(File(context.filesDir, "noises")) }
 
     private var job: Job? = null
     private var fetching: Job? = null
@@ -236,8 +248,8 @@ class Session(
     }
 
     private fun clear() {
-        val length = seat.show.value?.clip?.length ?: 0
-        take = ShortArray(samples(length))
+        takes = emptyMap()
+        olds = emptyMap()
         drawn.value = FloatArray(0)
         state.value = Booth()
         finished.value = null
@@ -297,7 +309,7 @@ class Session(
     fun enough() { asked.value = true }
 
     /**
-     * Records [line], or all of the player's lines in one go. What was there before is replaced once it is over. With
+     * Records [line], or all of the player's lines in one go, without those that would be said at the same time as another. What was there before is replaced once it is over. With
      * [again] it is played at once, as it will sound.
      */
     fun record(line: Line? = null, again: Boolean = false) {
@@ -306,13 +318,15 @@ class Session(
         val clip = seat.show.value?.clip ?: return
         val video = pictures.value ?: return
         val own = mine()
-        val lines = if (line != null) listOf(line) else own
+        val lines = if (line != null) listOf(line) else Mixer.apart(own)
         if (lines.isEmpty()) return
         run(Doing.COUNTING, line?.id) {
             asked.value = false
             val guide = when (prefs.now.guide) { Guide.ALWAYS -> true; Guide.NEVER -> false; Guide.HEADPHONES -> Mic.headphones(context) }
             val before = seat.show.value?.let { sofar(it) }
-            projector.load(video, before ?: bedFile.value)
+            // Always written anew under the same name, so the player must not take it for what it has already.
+            val duet = if (before == null && guide) seat.show.value?.let { duet(it, lines) } else null
+            projector.load(video, before ?: duet ?: bedFile.value, again = duet != null)
             projector.volume = if (guide) 1f else 0f
             val from = lines.minOf { Mixer.window(it, own, clip.length).first }
             val to = lines.maxOf { Mixer.window(it, own, clip.length).last }
@@ -345,10 +359,11 @@ class Session(
                 heard = withContext(Dispatchers.IO) { m.stop(seen) }
                 projector.pause()
                 val got = lines.filter { it.from < end }
-                withContext(Dispatchers.Default) { for (l in got) heard.into(take, Mixer.window(l, own, clip.length), prefs.now.nudge) }
-                val timing = withContext(Dispatchers.Default) { Mixer.timing(own, take, clip.length) }
-                draw()
-                state.update { it.copy(recorded = it.recorded + got.map { l -> l.id }, timing = timing) }
+                val new = withContext(Dispatchers.Default) { got.associate { it.id to heard.cut(Mixer.window(it, own, clip.length), prefs.now.nudge) } }
+                olds = olds + takes.filterKeys { it in new }
+                takes = takes + new
+                val timing = look(clip, own)
+                state.update { it.copy(recorded = it.recorded + new.keys, older = olds.keys, timing = timing) }
             } finally {
                 mic = null
                 projector.pause()
@@ -358,34 +373,87 @@ class Session(
         }
     }
 
-    private suspend fun draw() { drawn.value = withContext(Dispatchers.Default) { Mixer.peaks(take, 240) } }
+    /** Draws what is recorded, and says how well it sits. */
+    private suspend fun look(clip: Clip, own: List<Line>): Int = withContext(Dispatchers.Default) { val all = Mixer.flat(own, takes, clip.length); drawn.value = Mixer.peaks(all, 240); Mixer.timing(own, all, clip.length) }
+
+    /** Changes the recording of [line] for the one before it, and with a second call back again. */
+    fun swap(line: Line) {
+        val clip = seat.show.value?.clip ?: return
+        if (!state.value.idle || line.id !in olds) return
+        run(Doing.WORKING, line.id) {
+            val now = takes[line.id]
+            takes = takes + (line.id to olds.getValue(line.id))
+            olds = if (now != null) olds + (line.id to now) else olds - line.id
+            val timing = look(clip, mine())
+            state.update { it.copy(older = olds.keys, timing = timing) }
+            hear(line, 0)
+        }
+    }
+
+    /** What the player has said already at the same time as [lines], with the sound of the clip. They speak to it like to somebody else. */
+    private suspend fun duet(show: Show, lines: List<Line>): File? {
+        val clip = show.clip ?: return null
+        val other = show.linesOf(seat.me).filter { l -> l.id in state.value.recorded && lines.none { it.id == l.id } && lines.any { it.meets(l) } }.map { it.id }.toSet()
+        if (other.isEmpty()) return null
+        val own = mine()
+        val part = (lines.minOf { Mixer.window(it, own, clip.length).first } - 2 * LEAD).coerceAtLeast(0)..lines.maxOf { Mixer.window(it, own, clip.length).last } + 1_000
+        val to = File(box, "duet.wav")
+        val g = ground(clip)
+        withContext(Dispatchers.Default) { val v = File(box, "duet-voice.wav"); voice(show, surprise = false, v, part, only = other); Mixer.mix(g, listOf(v), to, part); v.delete() }
+        return to
+    }
+
+    /** Records a noise that the player makes, until [enough] or for [MOST_NOISE] ms, and keeps it. */
+    fun noise() = run(Doing.NOISE) {
+        asked.value = false
+        val m = Mic(MOST_NOISE)
+        mic = m
+        var heard: Heard? = null
+        try {
+            m.start()
+            withTimeoutOrNull(MOST_NOISE) { asked.first { it } }
+            heard = withContext(Dispatchers.IO) { m.stop(emptyList()) }
+        } finally {
+            mic = null
+            if (heard == null) m.cancel()
+        }
+        val sound = withContext(Dispatchers.Default) { Mixer.noise(heard.all()) } ?: throw Trouble("The microphone heard nothing. Try again, a bit louder.")
+        val made = withContext(Dispatchers.IO) { noises.add(sound) }
+        state.update { it.copy(fresh = made) }
+        scope.launch(Dispatchers.Default) { Projector.hear(made) }
+    }
 
     fun effect(effect: Effect, line: Int) = state.update { b -> b.copy(effects = b.effects + (line to effect)) }
     fun pitch(semitones: Int, line: Int) = state.update { b -> b.copy(pitches = b.pitches + (line to semitones.coerceIn(-Effect.MOST_PITCH, Effect.MOST_PITCH))) }
+    fun loud(decibels: Int, line: Int) = state.update { b -> b.copy(louds = b.louds + (line to decibels.coerceIn(-MOST_LOUD, MOST_LOUD))) }
     /** Gives all lines of this player the effect and the pitch of [line]. */
     fun spread(line: Int) = state.update { b -> b.copy(effects = mine().associate { it.id to (b.effects[line] ?: Effect.NONE) }, pitches = mine().associate { it.id to (b.pitches[line] ?: 0) }) }
     /** Lets the player hear what they have just changed about [line], if they want that. */
     fun taste(line: Line) { val b = state.value; if (prefs.now.tryEffects && line.id in b.recorded && (b.idle || b.doing == Doing.WORKING)) listen(line) }
     fun shift(ms: Int) = state.update { it.copy(shift = ms.coerceIn(-500, 500)) }
 
+    /** The noise that was made just now gets a [name], or goes again without one. */
+    fun name(name: String?) { val made = state.value.fresh ?: return; if (name == null) noises.delete(made) else noises.rename(made, name); state.update { it.copy(fresh = null) } }
+
     /** Drops a noise in where the clip is just now. */
-    fun drop(pad: Pad) {
+    fun drop(pad: Noise) {
         val length = seat.show.value?.clip?.length ?: return
         val b = state.value
         // Heard aloud it would get into the microphone.
-        if (b.doing != Doing.RECORDING && b.doing != Doing.COUNTING) scope.launch(Dispatchers.Default) { Projector.hear(pad) }
+        if (b.doing != Doing.RECORDING && b.doing != Doing.NOISE && b.doing != Doing.COUNTING) scope.launch(Dispatchers.Default) { Projector.hear(pad) }
         if (b.drops.size < MOST_DROPS) state.update { it.copy(drops = it.drops + Drop(pad, projector.position.coerceIn(0, length))) }
     }
 
     fun undrop() = state.update { it.copy(drops = it.drops.dropLast(1)) }
 
     /** What the player hands in, with every effect. */
-    private fun voice(show: Show, surprise: Boolean, to: File, part: LongRange? = null) {
+    private fun voice(show: Show, surprise: Boolean, to: File, part: LongRange? = null, /** Without the noises, these lines alone. */ only: Set<Int>? = null) {
         val b = state.value
         val own = show.linesOf(seat.me).filter { it.id in b.recorded }
+        val now = if (only == null) takes else takes.filterKeys { it in only }
         val effects = when (show.rules.effects) { EffectMode.OWN -> b.effects; EffectMode.OFF -> emptyMap(); EffectMode.SURPRISE -> if (surprise) show.surprise else emptyMap() }
         box.mkdirs()
-        Mixer.voice(show.clip!!, own, take, effects, b.drops, b.shift.toLong(), to, part, if (show.rules.effects == EffectMode.OWN) b.pitches else emptyMap())
+        Mixer.voice(show.clip!!, own, now, effects, if (only == null) b.drops else emptyList(), b.shift.toLong(), to, part, if (show.rules.effects == EffectMode.OWN) b.pitches else emptyMap(), b.louds)
     }
 
     /** What is behind the voices, as a file. Made once for each clip. */
@@ -531,10 +599,14 @@ class Session(
         /** How much of the clip runs before the first word. */
         const val LEAD = 2_500L
         const val MOST_DROPS = 40
+        /** As much as a line can be made louder or quieter, in decibels. */
+        const val MOST_LOUD = 12
+        /** The longest noise of one's own, in ms. */
+        const val MOST_NOISE = 5_000L
         /** After this long the clip is fetched from the host as well, in ms. */
         const val PATIENCE = 10_000L
     }
 }
 
 /** The words of the dub. When everybody made something up, nobody knows them. */
-internal fun captionsOf(show: Show): List<Caption> = if (show.rules.script == ScriptMode.IMPROVISE) emptyList() else show.clip?.lines.orEmpty().map { Caption(it.from, it.to, show.textOf(it).trim(), show.player(show.cast[it.id])?.seat) }.filter { it.text.isNotEmpty() }
+internal fun captionsOf(show: Show): List<Caption> = show.clip?.lines.orEmpty().filter { it.sound || show.rules.script != ScriptMode.IMPROVISE }.map { Caption(it.from, it.to, show.said(it).trim(), show.player(show.cast[it.id])?.seat) }.filter { it.text.isNotEmpty() }

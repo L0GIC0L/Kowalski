@@ -67,7 +67,7 @@ fun KitCard(model: AppModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("${(g.part * 100).toInt()}%", Modifier.weight(1f)); TextButton(model.kit::stop, colors = ButtonDefaults.textButtonColors(contentColor = c.onContainer)) { Text("Stop") } }
             } else {
                 g?.trouble?.let { Text(it, fontWeight = FontWeight.Bold) }
-                Button(model.kit::fetch, shapes = ButtonDefaults.shapes(), colors = ButtonDefaults.buttonColors(c.strong, c.onStrong)) { Text("Download ${megabytes(missing.sumOf { it.bytes })}") }
+                Button({ model.kit.fetch() }, shapes = ButtonDefaults.shapes(), colors = ButtonDefaults.buttonColors(c.strong, c.onStrong)) { Text("Download ${megabytes(missing.sumOf { it.bytes })}") }
             }
         }
     }
