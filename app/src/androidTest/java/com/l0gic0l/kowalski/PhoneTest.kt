@@ -282,11 +282,16 @@ class PhoneTest {
         val page = here.startActivitySync(android.content.Intent(here.targetContext, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         here.runOnMainSync { page.setContent { com.l0gic0l.kowalski.ui.show.Naming("Mine 1", {}) { got.set(it) } } }
         fun all(n: android.view.accessibility.AccessibilityNodeInfo?): List<android.view.accessibility.AccessibilityNodeInfo> = if (n == null) emptyList() else listOf(n) + (0 until n.childCount).flatMap { all(n.getChild(it)) }
+        here.uiAutomation.serviceInfo = here.uiAutomation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+        fun seen() = here.uiAutomation.windows.flatMap { all(it.root) }
         fun find(what: String, fits: (android.view.accessibility.AccessibilityNodeInfo) -> Boolean): android.view.accessibility.AccessibilityNodeInfo {
-            repeat(100) { all(here.uiAutomation.rootInActiveWindow).firstOrNull(fits)?.let { return it }; Thread.sleep(100) }
-            throw AssertionError("There is no $what")
+            // Not only in the window in front, as a message of the system may lie over the app on an emulator that has just started.
+            repeat(200) { seen().firstOrNull(fits)?.let { return it }; Thread.sleep(100) }
+            throw AssertionError("There is no $what, but " + seen().joinToString { "${it.packageName}/${it.className}: ${it.text ?: it.contentDescription}" } + shell("dumpsys window").lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it })
         }
-        find("field") { it.isEditable }.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Evil laugh") })
+        val field = find("field") { it.isEditable }
+        android.util.Log.i("PhoneTest", "In front: " + shell("dumpsys window").lines().filter { "mCurrentFocus" in it })
+        field.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Evil laugh") })
         find("name in the field") { it.isEditable && it.text?.toString() == "Evil laugh" }
         find("button") { it.isClickable && all(it).any { n -> n.text?.toString() == "Keep" } }.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
         repeat(50) { if (got.get() == null) Thread.sleep(100) }

@@ -79,7 +79,7 @@ for turn in 1 2; do
   echo "Random taps with the seed $SEED$turn"
   adb logcat -c
   adb shell am start -W -n $APP/com.l0gic0l.kowalski.MainActivity >/dev/null
-  adb shell monkey -p $APP -s $SEED$turn --pct-syskeys 0 --pct-appswitch 2 --pct-anyevent 0 --throttle 60 --ignore-timeouts --ignore-security-exceptions 1500 >$OUT/monkey$turn.txt 2>&1
+  adb shell monkey -p $APP -s $SEED$turn --pct-syskeys 0 --pct-appswitch 2 --pct-anyevent 0 --throttle 60 --ignore-timeouts --ignore-security-exceptions 4000 >$OUT/monkey$turn.txt 2>&1
   code=$?
   tail -n 3 $OUT/monkey$turn.txt
   if [ $code != 0 ] || grep -q "// CRASH: $APP" $OUT/monkey$turn.txt || adb logcat -d | grep -A 3 'FATAL EXCEPTION' | grep -q "$APP"; then
