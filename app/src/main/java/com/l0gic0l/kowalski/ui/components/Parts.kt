@@ -1,5 +1,6 @@
 package com.l0gic0l.kowalski.ui.components
 
+import kotlin.math.roundToInt
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -278,4 +279,16 @@ fun Modifier.comesIntoView(): Modifier {
     val way = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     LaunchedEffect(way) { kotlinx.coroutines.delay(280); way.bringIntoView() }
     return bringIntoViewRequester(way)
+}
+
+/** A slider for what can go either way: it fills from the middle, where nothing is changed. [onDone] comes once the finger lets go. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MiddleSlider(now: Int, most: Int, step: Int, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onDone: () -> Unit = {}, onPick: (Int) -> Unit) {
+    val state = remember { SliderState(now.toFloat(), steps = 2 * most / step - 1, trackRange = -most.toFloat()..most.toFloat()) }
+    LaunchedEffect(now) { state.value = now.toFloat() }
+    Slider(
+        state, { v -> state.value = v; val to = (v / step).roundToInt() * step; if (to != now) onPick(to) }, modifier.semantics { contentDescription = label }, enabled, onValueChangeFinished = onDone,
+        track = { SliderDefaults.CenteredTrack(it, enabled = enabled, drawTick = { _, _ -> }) },
+    )
 }

@@ -5,6 +5,7 @@ import com.l0gic0l.kowalski.clip.Maker
 import com.l0gic0l.kowalski.clip.Studio
 import com.l0gic0l.kowalski.clip.Trouble
 import com.l0gic0l.kowalski.data.Clip
+import com.l0gic0l.kowalski.data.Caption
 import com.l0gic0l.kowalski.data.Dub
 import com.l0gic0l.kowalski.data.Guide
 import com.l0gic0l.kowalski.data.Journal
@@ -16,6 +17,7 @@ import com.l0gic0l.kowalski.game.Busy
 import com.l0gic0l.kowalski.game.Cue
 import com.l0gic0l.kowalski.game.EffectMode
 import com.l0gic0l.kowalski.game.Phase
+import com.l0gic0l.kowalski.game.ScriptMode
 import com.l0gic0l.kowalski.game.Show
 import com.l0gic0l.kowalski.net.Files
 import com.l0gic0l.kowalski.net.Seat
@@ -66,6 +68,8 @@ data class Booth(
     val count: Long = 0,
     val recorded: Set<Int> = emptySet(),
     val effects: Map<Int, Effect> = emptyMap(),
+    /** How much higher or lower the voice is in a line, in semitones. */
+    val pitches: Map<Int, Int> = emptyMap(),
     val drops: List<Drop> = emptyList(),
     /** Moves everything that was recorded, in ms. */
     val shift: Int = 0,
@@ -356,7 +360,12 @@ class Session(
 
     private suspend fun draw() { drawn.value = withContext(Dispatchers.Default) { Mixer.peaks(take, 240) } }
 
-    fun effect(effect: Effect, line: Int?) = state.update { b -> b.copy(effects = if (line != null) b.effects + (line to effect) else mine().associate { it.id to effect }) }
+    fun effect(effect: Effect, line: Int) = state.update { b -> b.copy(effects = b.effects + (line to effect)) }
+    fun pitch(semitones: Int, line: Int) = state.update { b -> b.copy(pitches = b.pitches + (line to semitones.coerceIn(-Effect.MOST_PITCH, Effect.MOST_PITCH))) }
+    /** Gives all lines of this player the effect and the pitch of [line]. */
+    fun spread(line: Int) = state.update { b -> b.copy(effects = mine().associate { it.id to (b.effects[line] ?: Effect.NONE) }, pitches = mine().associate { it.id to (b.pitches[line] ?: 0) }) }
+    /** Lets the player hear what they have just changed about [line], if they want that. */
+    fun taste(line: Line) { val b = state.value; if (prefs.now.tryEffects && line.id in b.recorded && (b.idle || b.doing == Doing.WORKING)) listen(line) }
     fun shift(ms: Int) = state.update { it.copy(shift = ms.coerceIn(-500, 500)) }
 
     /** Drops a noise in where the clip is just now. */
@@ -376,7 +385,7 @@ class Session(
         val own = show.linesOf(seat.me).filter { it.id in b.recorded }
         val effects = when (show.rules.effects) { EffectMode.OWN -> b.effects; EffectMode.OFF -> emptyMap(); EffectMode.SURPRISE -> if (surprise) show.surprise else emptyMap() }
         box.mkdirs()
-        Mixer.voice(show.clip!!, own, take, effects, b.drops, b.shift.toLong(), to, part)
+        Mixer.voice(show.clip!!, own, take, effects, b.drops, b.shift.toLong(), to, part, if (show.rules.effects == EffectMode.OWN) b.pitches else emptyMap())
     }
 
     /** What is behind the voices, as a file. Made once for each clip. */
@@ -493,7 +502,7 @@ class Session(
             val poster = File(box, "poster-${show.round}.jpg")
             try {
                 studio.join(video, sound, file)
-                val dub = Dub("${clip.footage}-${System.currentTimeMillis()}", clip.title, show.players.filter { it.id in show.cast.values }.map { "${it.face} ${it.name}" }, System.currentTimeMillis(), clip.length)
+                val dub = Dub("${clip.footage}-${System.currentTimeMillis()}", clip.title, show.players.filter { it.id in show.cast.values }.map { "${it.face} ${it.name}" }, System.currentTimeMillis(), clip.length, captionsOf(show))
                 runCatching { studio.poster(file, clip.length, poster) }
                 withContext(Dispatchers.IO) { shelf.add(dub, file, poster) }
                 if (seat.show.value?.round == show.round) shelved.value = dub
@@ -526,3 +535,6 @@ class Session(
         const val PATIENCE = 10_000L
     }
 }
+
+/** The words of the dub. When everybody made something up, nobody knows them. */
+internal fun captionsOf(show: Show): List<Caption> = if (show.rules.script == ScriptMode.IMPROVISE) emptyList() else show.clip?.lines.orEmpty().map { Caption(it.from, it.to, show.textOf(it).trim(), show.player(show.cast[it.id])?.seat) }.filter { it.text.isNotEmpty() }

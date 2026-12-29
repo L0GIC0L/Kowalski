@@ -76,6 +76,8 @@ data class Show(
     /** The host's time by which the phase should be over. */
     val until: Long? = null,
     val locked: Boolean = false,
+    /** Clips that guests would like to play, by guest. */
+    val wishes: Map<String, Clip> = emptyMap(),
     /** What went wrong on the host's side. */
     val trouble: String? = null,
 ) {
@@ -89,13 +91,19 @@ data class Show(
     /** Whose turn it is to record, in the order of the story. Null while all record at once. */
     val turn: Player? get() = if (!rules.turns || phase != Phase.RECORD) null else waiting.minByOrNull { p -> linesOf(p.id).minOf { it.from } }
 
-    companion object { const val MOST_PLAYERS = 8 }
+    companion object {
+        const val MOST_PLAYERS = 8
+        /** Each is sent to everybody with every change, so there are only a few. */
+        const val MOST_WISHES = 4
+    }
 }
 
 /** What a player wants. Only the host's own phone may send those of [Lead]. */
 @Serializable
 sealed interface Ask {
     @Serializable @SerialName("claim") data class Claim(val role: Int, val on: Boolean) : Ask
+    /** A guest would like to play [clip] next; null takes that back. */
+    @Serializable @SerialName("wish") data class Wish(val clip: Clip?) : Ask
     @Serializable @SerialName("part") data class Part(val footage: String, val part: Float, val trouble: String? = null) : Ask
     @Serializable @SerialName("write") data class Write(val line: Int, val text: String) : Ask
     @Serializable @SerialName("done") data class Done(val on: Boolean, val timing: Int = 0) : Ask

@@ -25,7 +25,10 @@ enum class Effect(val label: String, val emoji: String) {
     UNDERWATER("Underwater", "\uD83C\uDF0A"),
     CROWD("Crowd", "\uD83D\uDC65"),
     GHOST("Ghost", "\uD83D\uDC7B"),
-    NERVOUS("Nervous", "\uD83D\uDE30");
+    NERVOUS("Nervous", "\uD83D\uDE30"),
+    STUTTER("Stutter", "\uD83D\uDD01"),
+    BACKWARDS("Backwards", "\u23EA"),
+    GRAMOPHONE("Old record", "\uD83C\uDFB6");
 
     /** The sound with this effect. It can be longer than [x], by the echo that is left. */
     fun on(x: FloatArray): FloatArray = when (this) {
@@ -43,13 +46,22 @@ enum class Effect(val label: String, val emoji: String) {
         CROWD -> mix(x to 0.6f, late(pitch(x, 1.06f), 0.023f) to 0.4f, late(pitch(x, 0.93f), 0.041f) to 0.4f, late(pitch(x, 1.16f), 0.057f) to 0.3f, late(pitch(x, 0.84f), 0.034f) to 0.35f)
         GHOST -> room(wobble(pitch(x, 1.12f), 0.003f, 4.5f), 0.9f, 0.65f)
         NERVOUS -> tremble(wobble(x, 0.0012f, 7f), 7.5f, 0.55f)
+        STUTTER -> stutter(x)
+        BACKWARDS -> backwards(x)
+        GRAMOPHONE -> crackle(drive(band(wobble(x, 0.004f, 0.6f), 380f, 3200f), 2f))
     }.let(::safe)
 
     companion object {
         /** All that change something. */
         val real: List<Effect> = entries - NONE
+
+        /** How far a voice can be moved up or down, in semitones. An octave each way. */
+        const val MOST_PITCH = 12
     }
 }
+
+/** Higher or lower by [semitones], twelve of which are twice as high. */
+internal fun tuned(x: FloatArray, semitones: Int): FloatArray = if (semitones == 0) x else pitch(x, 2f.pow(semitones.coerceIn(-Effect.MOST_PITCH, Effect.MOST_PITCH) / 12f))
 
 private const val TAU = (2 * PI).toFloat()
 
@@ -135,6 +147,48 @@ private fun echo(x: FloatArray, seconds: Float, less: Float, times: Int): FloatA
 private fun hiss(x: FloatArray, level: Float): FloatArray {
     var seed = 12345
     return FloatArray(x.size) { seed = seed * 1103515245 + 12345; x[it] + ((seed ushr 16 and 0x7fff) / 16384f - 1) * level }
+}
+
+/** Where in [x] the first and the last sound are that are not just the room. */
+private fun spoken(x: FloatArray): IntRange {
+    val least = (x.maxOfOrNull { abs(it) } ?: 0f) * 0.08f
+    val first = x.indexOfFirst { abs(it) > least }
+    return if (least == 0f || first < 0) IntRange.EMPTY else first..x.indexOfLast { abs(it) > least }
+}
+
+/** The words the wrong way round, in the place where they were said. */
+private fun backwards(x: FloatArray): FloatArray {
+    val at = spoken(x)
+    if (at.isEmpty()) return x
+    return x.copyOf().also { out -> for (i in at) out[i] = x[at.first + at.last - i] }
+}
+
+/** Every so often a syllable is said three times. What it takes the place of is lost, so that the rest stays in time. */
+private fun stutter(x: FloatArray): FloatArray {
+    val at = spoken(x)
+    if (at.isEmpty()) return x
+    val piece = (0.11f * RATE).toInt()
+    val soft = RATE / 200
+    val out = x.copyOf()
+    for (from in at.first..at.last - piece * 3 step (0.8f * RATE).toInt()) for (n in 1..2) for (i in 0 until piece) {
+        val edge = minOf(1f, i / soft.toFloat(), (piece - i) / soft.toFloat())
+        out[from + n * piece + i] = x[from + i] * edge
+    }
+    return out
+}
+
+/** The dust on an old record, the same each time. */
+private fun crackle(x: FloatArray): FloatArray {
+    val out = hiss(x, 0.008f)
+    var seed = 777
+    var i = 0
+    while (i < out.size) {
+        seed = seed * 1103515245 + 12345
+        val chance = (seed ushr 16 and 0x7fff) / 32768f
+        for (k in 0 until minOf(40, out.size - i)) out[i + k] += (if (k % 8 < 4) 1 else -1) * 0.16f * chance * exp(-k / 9f)
+        i += (RATE * (0.03f + 0.16f * chance)).toInt()
+    }
+    return out
 }
 
 private fun low(x: FloatArray, hz: Float): FloatArray {

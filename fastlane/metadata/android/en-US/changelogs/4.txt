@@ -1,0 +1,8 @@
+- A pitch slider for your voice, up to an octave up or down
+- Touch an effect or the slider and hear your line with it at once
+- New effects: Stutter, Backwards and Old record
+- Guests can suggest clips, and the host plays one with a touch
+- Words on the video, for dubs you watch, share or export
+- Settings are sorted into pages, with a search through all of them
+
+All phones in a show need this version.

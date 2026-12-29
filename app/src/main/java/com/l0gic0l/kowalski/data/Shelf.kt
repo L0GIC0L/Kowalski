@@ -8,9 +8,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 
+/** What is said from one time of a dub to another, and by whom, as the number of their color. */
+@Serializable
+data class Caption(val from: Long, val to: Long, val text: String, val who: Int? = null)
+
 /** A finished dub. */
 @Serializable
-data class Dub(val id: String, val title: String, val cast: List<String> = emptyList(), val made: Long = 0, val length: Long = 0)
+data class Dub(val id: String, val title: String, val cast: List<String> = emptyList(), val made: Long = 0, val length: Long = 0, val captions: List<Caption> = emptyList())
 
 /** The clips and dubs on the phone. Each has a folder of its own with everything that belongs to it. */
 class Shelf(private val clipsAt: File, private val dubsAt: File, /** Holds the pictures of clips that only came along with a room. */ private val guestsAt: File) {
@@ -64,6 +68,8 @@ class Shelf(private val clipsAt: File, private val dubsAt: File, /** Holds the p
 
     fun folder(dub: Dub) = File(dubsAt, safe(dub.id))
     fun video(dub: Dub) = File(folder(dub), "dub.mp4")
+    /** The same with its words on the picture, once somebody has asked for that. */
+    fun worded(dub: Dub) = File(folder(dub), "words.mp4")
     fun poster(dub: Dub) = File(folder(dub), "poster.jpg")
 
     /** Takes over the finished [file]. */

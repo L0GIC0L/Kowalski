@@ -53,6 +53,7 @@ import com.l0gic0l.kowalski.play.*
 import com.l0gic0l.kowalski.sound.Effect
 import com.l0gic0l.kowalski.sound.Pad
 import kotlin.math.ceil
+import kotlin.math.abs
 
 /** Where the voices are recorded, one line after the other: record it, hear it, go on to the next. */
 @Composable
@@ -139,10 +140,17 @@ fun BoothPage(session: Session, s: Show) {
         }
         if (s.rules.effects == EffectMode.SURPRISE) Text("Some lines get a surprise effect at the premiere.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         var more by rememberSaveable { mutableStateOf(false) }
-        if (s.rules.effects == EffectMode.OWN) { SectionTitle("Effect for this line"); Effects(b.effects[line.id] ?: Effect.NONE, !live) { session.effect(it, line.id) } }
+        if (s.rules.effects == EffectMode.OWN) {
+            SectionTitle("Voice of this line")
+            Effects(b.effects[line.id] ?: Effect.NONE, !live) { session.effect(it, line.id); home = true; session.taste(line) }
+            Pitch(b.pitches[line.id] ?: 0, !live, { session.pitch(it, line.id) }) { home = true; session.taste(line) }
+            if (mine.size > 1) {
+                val same = mine.all { (b.effects[it.id] ?: Effect.NONE) == (b.effects[line.id] ?: Effect.NONE) && (b.pitches[it.id] ?: 0) == (b.pitches[line.id] ?: 0) }
+                TextButton({ session.spread(line.id) }, enabled = !live && !same, modifier = Modifier.fillMaxWidth()) { Text(if (same) "All of your lines sound like this" else "Use this voice for all ${mine.size} lines") }
+            }
+        }
         FilledTonalButton({ more = !more }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Icon(if (more) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null); Spacer(Modifier.width(8.dp)); Text(if (more) "Less" else "Noises, timing and more") }
         if (more) {
-            if (s.rules.effects == EffectMode.OWN && mine.size > 1) { SectionTitle("Effect for all of your lines"); Effects(mine.map { b.effects[it.id] ?: Effect.NONE }.distinct().singleOrNull(), !live) { session.effect(it, null) } }
             SectionTitle("Noises")
             Text("They land where the bar below stands. Move it, or tap them while you listen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Pads(session, b)
@@ -219,8 +227,19 @@ private fun Submit(session: Session, b: Booth, lines: Int) {
 }
 
 @Composable
-private fun Effects(now: Effect?, enabled: Boolean, onPick: (Effect) -> Unit) = LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun Effects(now: Effect, enabled: Boolean, onPick: (Effect) -> Unit) = LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     items(Effect.entries) { e -> FilterChip(e == now, { onPick(e) }, { Text(e.label) }, enabled = enabled, leadingIcon = { Text(e.emoji) }) }
+}
+
+/** Moves the voice up or down, by half a tone at a time. [onDone] comes once the finger lets go. */
+@Composable
+private fun Pitch(now: Int, enabled: Boolean, onPick: (Int) -> Unit, onDone: () -> Unit) = Panel {
+    val tick = rememberTick()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text("Pitch", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text(if (now == 0) "Your own voice" else "${abs(now)} ${if (abs(now) == 1) "semitone" else "semitones"} ${if (now > 0) "higher" else "lower"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (now != 0) TextButton({ onPick(0); onDone() }, enabled = enabled) { Text("Reset") }
+    }
+    MiddleSlider(now, Effect.MOST_PITCH, 1, "Pitch of your voice", enabled = enabled, onDone = onDone) { tick(); onPick(it) }
 }
 
 @Composable
@@ -237,5 +256,5 @@ private fun Pads(session: Session, b: Booth) {
 @Composable
 private fun Shift(session: Session, b: Booth, live: Boolean) = Panel {
     Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Timing", style = MaterialTheme.typography.titleSmall); Text("If your voice is early or late, move it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Text(if (b.shift == 0) "Exact" else "${if (b.shift > 0) "+" else ""}${b.shift} ms", fontWeight = FontWeight.Bold) }
-    Slider(b.shift.toFloat(), { session.shift((it / 10).toInt() * 10) }, enabled = !live, valueRange = -500f..500f, modifier = Modifier.semantics { contentDescription = "Move your voice" })
+    MiddleSlider(b.shift, 500, 10, "Move your voice", enabled = !live) { session.shift(it) }
 }

@@ -251,9 +251,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun shareDub(dub: Dub) = attempt("Sharing") { send(shared("${dub.title.take(60)} (dub).mp4") { shelf.video(dub).copyTo(it, overwrite = true) }, "video/mp4") }
+    fun shareDub(dub: Dub) = attempt("Sharing") { val file = worded(dub); send(shared("${dub.title.take(60)} (dub).mp4") { file.copyTo(it, overwrite = true) }, "video/mp4") }
 
-    fun saveDub(dub: Dub) = attempt("Saving") { tell("Saved to ${app.keeper.export(dub)}") }
+    /** The file of [dub] to give away. The person hears of it when that takes a while. */
+    private suspend fun worded(dub: Dub): File {
+        if (prefs.value.subtitles && dub.captions.isNotEmpty() && !shelf.worded(dub).exists()) tell("Putting the words on the video")
+        return app.outgoing(dub)
+    }
+
+    fun saveDub(dub: Dub) = attempt("Saving") { worded(dub); tell("Saved to ${app.keeper.export(dub)}") }
 
     // Copies outside of the app
 
@@ -411,7 +417,27 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun pick(clip: Clip) = Ask.Pick(clip, clip.original == Original.REMOVE && hasBed(clip))
-    fun choose(clip: Clip) { playing.value?.seat?.ask(pick(clip)) }
+    /** The host plays [clip] next. A guest suggests it. */
+    fun choose(clip: Clip) {
+        val seat = playing.value?.seat ?: return
+        if (seat.hosting) return seat.ask(pick(clip))
+        if (clip.link == null) return tell("Only clips from YouTube can be suggested")
+        seat.ask(Ask.Wish(clip))
+        tell("The host sees your suggestion")
+    }
+
+    /** The host takes a clip that a guest has suggested. It is made here first, as the others may need it from this phone. */
+    fun grant(wish: Clip) {
+        val seat = playing.value?.seat?.takeIf { it.hosting } ?: return
+        (shelf.clips.value.firstOrNull { it.footage == wish.footage && it.parts == wish.parts })?.let { return choose(it) }
+        if (busyWith.value != null) return tell("One clip after the other")
+        busyWith.value = wish.id to Making(Step.FETCH)
+        labor("Fetching the clip", "Fetching the video") { say ->
+            val clip = try { app.maker.remake(wish) { m -> say(m.step.label, m.part); busyWith.value = wish.id to m } } finally { busyWith.value = null }
+            // The show may be over by now, or be in the middle of another clip.
+            if (playing.value?.seat === seat && seat.show.value?.phase == Phase.LOBBY) choose(clip) else tell("The clip is on your shelf")
+        }
+    }
 
     fun join(address: String, port: Int) {
         leave()

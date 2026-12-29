@@ -87,8 +87,8 @@ class Wire(val socket: Socket) {
     fun close() { runCatching { socket.close() } }
 
     companion object {
-        /** 2: clips of up to five minutes. */
-        const val VERSION = 2
+        /** 2: clips of up to five minutes. 3: guests suggest clips, and there are more effects. */
+        const val VERSION = 3
         private const val MOST = 1 shl 20
         private val json = Json { ignoreUnknownKeys = true; classDiscriminator = "t"; coerceInputValues = true }
     }

@@ -39,11 +39,15 @@ data class UiPrefs(
     val nudge: Int = 0,
     /** The sound of the finished dub comes from every phone, and not from the host's alone. */
     val everyPhone: Boolean = false,
+    /** A touch on an effect plays the line with it. */
+    val tryEffects: Boolean = true,
     val captions: Boolean = true,
     val sharp: Boolean = false,
 
     /** Finished dubs go to the gallery, or to [folder], by themselves. */
     val export: Boolean = true,
+    /** Dubs that leave the app have the words on them. */
+    val subtitles: Boolean = false,
     /** A folder that the person chose for dubs and backups, as the address Android gave it. */
     val folder: String? = null,
     /** Android was asked once whether the app may show notices. */

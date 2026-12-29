@@ -16,6 +16,8 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import com.l0gic0l.kowalski.data.Caption
+import androidx.media3.effect.OverlayEffect
 import com.l0gic0l.kowalski.data.Journal
 import java.io.File
 import kotlin.coroutines.resume
@@ -49,6 +51,12 @@ class Studio(private val context: Context) {
             EditedMediaItemSequence.withVideoFrom(listOf(EditedMediaItem.Builder(MediaItem.fromUri(video.toUri())).setRemoveAudio(true).build())),
             EditedMediaItemSequence.withAudioFrom(listOf(EditedMediaItem.Builder(MediaItem.fromUri(sound.toUri())).setRemoveVideo(true).build())),
         ).build(), to, "The dub could not be put together on this phone.", onPart,
+    )
+
+    /** The [video] with its words on the picture. */
+    suspend fun word(video: File, captions: List<Caption>, to: File, onPart: (Float) -> Unit = {}) = export(
+        Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(listOf(EditedMediaItem.Builder(MediaItem.fromUri(video.toUri())).setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(Titles(captions)))))).build()))).build(),
+        to, "The words could not be put on the video on this phone.", onPart,
     )
 
     /** [sound] in the small form in which it travels. */

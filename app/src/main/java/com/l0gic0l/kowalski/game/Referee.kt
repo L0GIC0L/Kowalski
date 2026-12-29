@@ -32,7 +32,7 @@ object Referee {
     /** The show without [id], who does not come back. */
     fun leave(s: Show, id: String, now: Long): Show {
         // Between two rounds nobody misses them. During one their lines stay theirs, in case they come back.
-        val left = if (s.phase == Phase.LOBBY || s.phase == Phase.RESULTS) s.copy(players = s.players.filter { it.id != id }, claims = s.claims.filterValues { it != id }) else s.copy(players = s.players.map { if (it.id == id) it.copy(here = false, lost = false) else it })
+        val left = if (s.phase == Phase.LOBBY || s.phase == Phase.RESULTS) s.copy(players = s.players.filter { it.id != id }, claims = s.claims.filterValues { it != id }, wishes = s.wishes - id) else s.copy(players = s.players.map { if (it.id == id) it.copy(here = false, lost = false) else it })
         return timed(s, onward(left, now), now)
     }
 
@@ -49,6 +49,11 @@ object Referee {
         return when (ask) {
             is Ask.Claim -> if (s.phase != Phase.LOBBY || ask.role !in s.clip?.roles.orEmpty().indices) s
                 else if (ask.on) (if (s.claims[ask.role] == null) s.copy(claims = s.claims + (ask.role to from)) else s) else if (s.claims[ask.role] == from) s.copy(claims = s.claims - ask.role) else s
+            is Ask.Wish -> {
+                val clip = ask.clip?.takeIf { it.link != null && it.length in Clip.SHORTEST..Clip.LONGEST }?.tidy()
+                if (s.phase != Phase.LOBBY || from == s.host) s else if (ask.clip == null) s.copy(wishes = s.wishes - from) else if (clip == null || clip.parts.isEmpty()) s
+                else s.copy(wishes = (s.wishes - from).entries.toList().takeLast(Show.MOST_WISHES - 1).associate { it.toPair() } + (from to clip.copy(title = clip.title.take(100), by = clip.by.take(60), heard = null, lines = clip.lines.map { it.copy(text = it.text.take(LONGEST_LINE)) })))
+            }
             is Ask.Part -> if (ask.footage != s.clip?.footage) s else mine { copy(part = ask.part.coerceIn(0f, 1f), trouble = ask.trouble?.take(200)) }
             is Ask.Write -> if (s.phase != Phase.WRITE || s.cast[ask.line] != from) s else s.copy(words = s.words + (ask.line to ask.text.replace('\n', ' ').take(LONGEST_LINE)))
             is Ask.Done -> if (s.phase != Phase.WRITE && s.phase != Phase.RECORD || s.working.none { it.id == from } || s.rules.turns && s.phase == Phase.RECORD && s.turn?.id != from) s else onward(mine { copy(done = ask.on, timing = if (s.phase == Phase.RECORD) ask.timing.coerceIn(0, 100) else timing) }, now)
@@ -56,7 +61,7 @@ object Referee {
             is Ask.Seated -> if (s.phase < Phase.SCREEN || ask.round != s.round) s else mine { copy(seated = true) }
             is Ask.Vote -> if (s.phase != Phase.VOTE || ask.player == from || s.player(ask.player) == null) s else onward(s.copy(votes = s.votes + (from to ask.player)), now)
             is Ask.Cheer -> if (s.phase != Phase.SCREEN || ask.player == null || ask.player == me.id || s.player(ask.player) == null) s else s.copy(cheers = s.cheers + (ask.player to (s.cheers[ask.player] ?: 0) + 1))
-            is Ask.Pick -> if (s.phase != Phase.LOBBY) s else s.copy(clip = ask.clip?.tidy(), bed = ask.bed, claims = if (ask.clip?.id == s.clip?.id) s.claims.filterKeys { it in ask.clip?.roles.orEmpty().indices } else emptyMap(), players = if (ask.clip?.footage == s.clip?.footage) s.players else s.players.map { it.copy(part = 0f, trouble = null) })
+            is Ask.Pick -> if (s.phase != Phase.LOBBY) s else s.copy(clip = ask.clip?.tidy(), bed = ask.bed, wishes = s.wishes.filterValues { it.footage != ask.clip?.footage }, claims = if (ask.clip?.id == s.clip?.id) s.claims.filterKeys { it in ask.clip?.roles.orEmpty().indices } else emptyMap(), players = if (ask.clip?.footage == s.clip?.footage) s.players else s.players.map { it.copy(part = 0f, trouble = null) })
             is Ask.Set -> if (s.phase != Phase.LOBBY) s else s.copy(rules = ask.rules.copy(minutes = ask.rules.minutes.coerceIn(0, 15)))
             is Ask.Start -> start(s, ask.seed, now, ask.without)
             is Ask.Again -> if (s.phase != Phase.RESULTS) s else start(change(s, from, Ask.Lobby, now), ask.seed, now, true)
@@ -70,7 +75,7 @@ object Referee {
             }
             is Ask.Mixed -> if (s.phase != Phase.MIX) s else if (ask.trouble != null) s.copy(trouble = ask.trouble) else s.copy(phase = Phase.SCREEN, trouble = null, cue = null)
             is Ask.Play -> if (s.phase != Phase.SCREEN && s.phase != Phase.VOTE && s.phase != Phase.RESULTS) s else s.copy(cue = ask.cue)
-            is Ask.Kick -> if (ask.player == s.host) s else onward(s.copy(players = s.players.filter { it.id != ask.player }, claims = s.claims.filterValues { it != ask.player }), now)
+            is Ask.Kick -> if (ask.player == s.host) s else onward(s.copy(players = s.players.filter { it.id != ask.player }, claims = s.claims.filterValues { it != ask.player }, wishes = s.wishes - ask.player), now)
             is Ask.Lock -> s.copy(locked = ask.on)
             Ask.Lobby -> s.copy(phase = Phase.LOBBY, cast = emptyMap(), words = emptyMap(), surprise = emptyMap(), votes = emptyMap(), cheers = emptyMap(), claims = emptyMap(), cue = null, until = null, trouble = null, players = s.players.filter { it.here }.map { it.copy(done = false, gained = 0, timing = 0, seated = false) })
         }
