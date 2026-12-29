@@ -75,10 +75,12 @@ fun LobbyPage(model: AppModel, session: Session, s: Show, onNewClip: () -> Unit)
             if (seat.hosting && code != null && s.players.size == 1 && vpn) TroubleCard("A VPN is on. If the others cannot join, turn it off on this phone.")
             if (unreachable) TroubleCard("Nobody can join yet: this phone is in no Wi-Fi. Connect to one, or open a hotspot and let the others join that.")
             ClipChoice(model, session, s) { if (clips.isEmpty()) onNewClip() else choosing = true }
-            if (!alone) Wishes(model, session, s) { if (clips.none { it.link != null }) onNewClip() else choosing = true }
+            if (seat.hosting) Wishes(model, session, s) { }
             if (s.clip != null && s.rules.casting == Casting.ROLES && s.players.size > 1) Roles(session, s)
         }, {
             if (!alone) Players(session, s)
+            // Guests first want to see who is there.
+            if (!seat.hosting) Wishes(model, session, s) { if (clips.none { it.link != null }) onNewClip() else choosing = true }
             if (seat.hosting) RulesCard(s, alone) { seat.ask(Ask.Set(it)) } else Panel {
                 Text("Rules of this round", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 for ((a, b) in listOf(s.rules.casting.label to s.rules.casting.about, s.rules.script.label to s.rules.script.about, "Effects: ${s.rules.effects.label}" to s.rules.effects.about, if (s.rules.turns) "In turns" to "One after the other, and you hear who came before you" else "All at once" to "Nobody hears the others before the premiere")) Column { Text(a, style = MaterialTheme.typography.titleSmall); Text(b, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
