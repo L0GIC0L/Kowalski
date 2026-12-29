@@ -85,6 +85,8 @@ data class Show(
     val present: List<Player> get() = players.filter { it.here }
     fun linesOf(id: String): List<Line> = clip?.parts.orEmpty().filter { cast[it.id] == id }
     fun textOf(line: Line): String = words[line.id] ?: line.text
+    /** The same as it is read, with sounds in brackets. */
+    fun said(line: Line): String = line.read(textOf(line))
     /** Players who have something to do in this round. */
     val working: List<Player> get() = present.filter { p -> cast.values.any { it == p.id } }
     val waiting: List<Player> get() = working.filter { !it.done }

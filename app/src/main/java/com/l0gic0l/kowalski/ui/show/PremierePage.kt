@@ -78,7 +78,7 @@ fun PremierePage(model: AppModel, session: Session, s: Show) {
             if (dub == null) ContainedLoadingIndicator(Modifier.size(80.dp))
             for (f in flying) key(f.id) { Flight(f) { flying.remove(f) } }
         }
-        if (s.phase == Phase.SCREEN) ReadAlong(clip.parts, { s.textOf(it) }, { l -> s.player(s.cast[l.id])?.let { "${it.face} ${it.name}" } }, { l -> s.player(s.cast[l.id])?.seat ?: 0 }, { false }, place, hidden = s.rules.script == ScriptMode.IMPROVISE)
+        if (s.phase == Phase.SCREEN) ReadAlong(clip.parts, { s.said(it) }, { l -> s.player(s.cast[l.id])?.let { "${it.face} ${it.name}" } }, { l -> s.player(s.cast[l.id])?.seat ?: 0 }, { false }, place, hidden = s.rules.script == ScriptMode.IMPROVISE)
         Timeline(clip.length, clip.parts, { l -> s.player(s.cast[l.id])?.seat }, place)
     }, controls = {
         b.trouble?.let { TroubleCard(it) }

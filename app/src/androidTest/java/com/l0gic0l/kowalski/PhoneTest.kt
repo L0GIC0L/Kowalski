@@ -8,6 +8,8 @@ import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.l0gic0l.kowalski.clip.Tool
+import com.l0gic0l.kowalski.clip.Kit
 import com.l0gic0l.kowalski.clip.Raw
 import com.l0gic0l.kowalski.clip.Video
 import com.l0gic0l.kowalski.data.Journal
@@ -184,6 +186,49 @@ class PhoneTest {
             withTimeout(30_000) { app.shelf.dubs.first { it.size == dubs + 4 } }
             for (d in app.shelf.dubs.value.take(4)) check(app.shelf.video(d), 10_000)
         } finally { guest.close(); host.close() }
+    }
+
+    /** One player has two lines at the same time, records both, and makes a noise. */
+    @Test fun oneIsTwoVoicesAtOnce() = runBlocking {
+        val made = app.maker.make(Video("", "Both", "", null, 12.0), Raw(asset("whole.mp4")), 2_000, 8_000) {}
+        val clip = made.copy(lines = listOf(Line(0, 1_000, 2_500, "One", 0), Line(1, 1_200, 2_600, "Scream", 1, sound = true)))
+        app.shelf.save(clip)
+        val at = File(box, "both").apply { mkdirs() }
+        val host = Host("Ada", "A", "both", at, files = { null })
+        host.open()
+        try {
+            withContext(Dispatchers.Main) {
+                val s = Session(app, host, app.shelf, app.maker, app.studio, app.prefs, at)
+                host.ask(Ask.Pick(clip, false))
+                withTimeout(60_000) { host.show.first { x -> x!!.clip != null && x.players.all { it.ready } } }
+                host.ask(Ask.Start(7, host.now()))
+                withTimeout(10_000) { host.show.first { it?.phase == Phase.RECORD } }
+                s.record(); assertEquals("in one go", setOf(0), s.idle().recorded)
+                s.record(clip.lines[1]); assertEquals(setOf(0, 1), s.idle().recorded)
+                s.noise(); kotlinx.coroutines.delay(1_500); s.enough()
+                // The microphone of an emulator may hear nothing at all, and then the app says so.
+                val after = withTimeout(20_000) { s.booth.first { it.doing == com.l0gic0l.kowalski.play.Doing.NOTHING } }
+                assertTrue("${after.trouble}", after.trouble != null || s.noises.all.value.isNotEmpty())
+                s.submit()
+                withTimeout(120_000) { host.show.first { it!!.phase >= Phase.SCREEN || it.trouble != null } }.let { assertNull(it!!.trouble) }
+                withTimeout(30_000) { s.saved.first { it != null } }
+                s.close()
+            }
+        } finally { host.close() }
+    }
+
+    /** The part of the kit that finds sounds is fetched and listens. */
+    @Test fun soundsAreFound() = runBlocking {
+        app.kit.fetch(listOf(Tool.SOUNDS))
+        withTimeout(180_000) { app.kit.getting.first { it == null || it.trouble != null } }.let { assertNull(it?.trouble) }
+        assertTrue(Tool.SOUNDS in app.kit.there.value)
+        // Somebody whistles from the second second to the fourth, going up and down a little.
+        var turn = 0.0
+        val whistle = FloatArray(Kit.SMALL * 6) { i -> val t = i / Kit.SMALL.toDouble(); turn += 2 * Math.PI * (1_500 + 250 * kotlin.math.sin(t * 9)) / Kit.SMALL; if (t in 2.0..4.0) (0.4 * kotlin.math.sin(turn)).toFloat() else 0f }
+        val found = app.kit.sounds(whistle)
+        Journal.note("PhoneTest", "Sounds: $found")
+        assertTrue("$found", found != null)
+        assertEquals("silence has none", emptyList<Any>(), app.kit.sounds(FloatArray(Kit.SMALL * 4)))
     }
 
     /** From the last voice to the points, all by itself. */

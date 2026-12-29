@@ -7,10 +7,11 @@ import com.l0gic0l.kowalski.data.Prefs
 import com.l0gic0l.kowalski.data.Said
 import com.l0gic0l.kowalski.data.Script
 import com.l0gic0l.kowalski.data.Shelf
+import com.l0gic0l.kowalski.data.Sounds
 import com.l0gic0l.kowalski.data.Turn
 import com.l0gic0l.kowalski.data.spans
 import com.l0gic0l.kowalski.sound.Decoder
-import com.l0gic0l.kowalski.sound.Wav
+import com.l0gic0l.kowalski.sound.Pcm
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -20,7 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** The steps of making a clip, as the person sees them. */
-enum class Step(val label: String) { FETCH("Fetching the video"), CUT("Cutting the clip"), VOICES("Taking the voices out"), WORDS("Writing the script"), CAST("Finding out who speaks") }
+enum class Step(val label: String) { FETCH("Fetching the video"), CUT("Cutting the clip"), VOICES("Taking the voices out"), WORDS("Writing the script"), CAST("Finding out who speaks"), SOUNDS("Listening for screams and laughs") }
 
 data class Making(val step: Step, val part: Float? = null)
 
@@ -107,8 +108,19 @@ class Maker(private val shelf: Shelf, private val youtube: YouTube, private val 
         onStep(Making(Step.CAST))
         val heard = sound?.let { listen { kit.speakers(it) } }
         val (lines, voices) = Script.of(said ?: Said(emptyList(), emptyList()), inner, heard.orEmpty().map { Turn(it.from - clip.lead, it.to - clip.lead, it.who) }, clip.roles.size)
-        return clip.copy(heard = heard?.let(::spans) ?: clip.heard, lines = lines.map { it.copy(from = it.from + clip.lead, to = it.to + clip.lead) }, roles = List(voices) { clip.roles.getOrNull(it) ?: "Voice ${it + 1}" }).tidy()
+        val done = clip.copy(heard = heard?.let(::spans) ?: clip.heard, lines = lines.map { it.copy(from = it.from + clip.lead, to = it.to + clip.lead) }, roles = List(voices) { clip.roles.getOrNull(it) ?: "Voice ${it + 1}" }).tidy()
+        if (sound == null || Tool.SOUNDS !in kit.there.value) return done
+        onStep(Making(Step.SOUNDS))
+        return sounds(done, sound)
     }
+
+    /** The clip with a line for each scream, laugh or other sound that has none yet. */
+    suspend fun sounds(clip: Clip): Clip = turns.withLock {
+        val sound = runInterruptible(Dispatchers.IO) { Decoder.read(shelf.video(clip), clip.length) } ?: throw Trouble("This clip has no sound.")
+        sounds(clip, sound)
+    }
+
+    private suspend fun sounds(clip: Clip, sound: Pcm): Clip = listen { val mono = Kit.small(sound); kit.sounds(mono)?.let { Sounds.place(clip, it, mono, Kit.SMALL) } } ?: clip
 
     /** The clip with the times at which somebody speaks, so that the music in between can stay as it was. */
     private suspend fun hear(clip: Clip): Clip {

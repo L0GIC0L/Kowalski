@@ -17,7 +17,7 @@ Android 8.0 or later. Most phones take the `arm64-v8a` APK.
 
 1. **Clip.** Search YouTube, paste or share a link, or take a video of the phone. Choose up to five minutes of it. Guests can suggest clips, and the host plays one with a touch.
 2. **Lobby.** The others find the show by themselves, scan the square code, or type seven letters. Each phone fetches the clip itself with yt-dlp. If YouTube is slow or refuses one, it takes the clip from the host.
-3. **Booth.** One line after the other: hear the original, record, hear yourself, go on. The words light up to read along. A pitch slider, effects and noises are there if you want them, and a touch plays your line with them. A row at the top shows live who records, how far everybody is, and who is done.
+3. **Booth.** One line after the other: hear the original, record, hear yourself, go on. The words light up to read along. A pitch slider, effects and noises are there if you want them, also noises that you record yourself, and a touch plays your line with them. A row at the top shows live who records, how far everybody is, and who is done.
 4. **Premiere.** With the last voice the host's phone mixes the dub. It starts by itself on all phones at the same moment, and cheers fly over it.
 5. **Votes and points.** Then the next clip, or the same one with new roles. The dub stays on every phone, to share or save, with its words on the video if you like.
 
@@ -43,14 +43,16 @@ A request belongs to nobody: anybody who has it can add voices, pass it on, and 
 ## The clip maker
 
 The script comes from YouTube's captions, or the phone writes it. Lines can be split, joined, moved, reworded and given to up to 8 voices, or left
-to the original voice. **Two or more voices can speak at once**: tap "Add a voice" on a line, or add a line where somebody speaks already. A clip can be shared as a preset: a small file with the script and the place in the video, and not the video itself.
+to the original voice. **Two or more voices can speak at once**: tap "Add a voice" on a line, or add a line where somebody speaks already. One player can record both, one after the other. A clip can be shared as a preset: a small file with the script and the place in the video, and not the video itself.
+
+**Screams, laughs and other sounds** can be lines too, with no words to read. The auto kit finds many of them, also in older clips ("Find screams, laughs and the like" in the menu of a clip), and "Sound" adds one by hand.
 
 Up to 2 seconds of the video before and after come along with each new clip, as room for extra sounds, and the microphone listens a little before and after every line.
 
 What becomes of the original voices is up to each clip: they are **cut out** while music and noises stay (where nobody speaks, the original sound is left alone), **muted** under each line, or **kept low**.
 
-The **auto kit** (190 MB, fetched once when you want it) does the automatic part on the phone itself, with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx):
-it removes voices, writes English captions, and tells speakers apart. Without it, scripts come from YouTube only and lines are muted.
+The **auto kit** (220 MB, fetched once when you want it) does the automatic part on the phone itself, with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx):
+it removes voices, writes English captions, tells speakers apart, and notices sounds without words. Without it, scripts come from YouTube only and lines are muted.
 
 ## Good to know
 

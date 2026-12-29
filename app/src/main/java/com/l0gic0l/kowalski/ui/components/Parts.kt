@@ -209,7 +209,7 @@ fun ReadAlong(lines: List<Line>, text: (Line) -> String, who: (Line) -> String?,
                     val own = mine(l)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         who(l)?.let { Text(if (own) "$it, that's you" else it, style = MaterialTheme.typography.labelLarge, color = c.strong) }
-                        val words = text(l).takeIf { !hidden && it.isNotBlank() } ?: if (own) "Say something!" else "(makes something up)"
+                        val words = text(l).takeIf { (!hidden || l.sound) && it.isNotBlank() } ?: if (own) "Say something!" else "(makes something up)"
                         FillingText(words, l, place, if (own) c.strong else MaterialTheme.colorScheme.onSurfaceVariant, own)
                     }
                 }

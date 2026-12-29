@@ -61,6 +61,7 @@ fun EditorScreen(model: AppModel, id: String, onBack: () -> Unit, onAsk: (Clip) 
         playing = null
     }
     var open by rememberSaveable { mutableStateOf<Int?>(null) }
+    val kit by model.kit.there.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var naming by rememberSaveable { mutableStateOf(false) }
@@ -76,6 +77,7 @@ fun EditorScreen(model: AppModel, id: String, onBack: () -> Unit, onAsk: (Clip) 
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text("Rename") }, { menu = false; naming = true }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })
                 DropdownMenuItem({ Text("Write the script again") }, { menu = false; before += clip; open = null; model.rewrite(clip) }, leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) })
+                if (com.l0gic0l.kowalski.clip.Tool.SOUNDS in kit) DropdownMenuItem({ Text("Find screams, laughs and the like") }, { menu = false; before += clip; model.findSounds(clip) }, leadingIcon = { Icon(Icons.Rounded.GraphicEq, null) })
                 DropdownMenuItem({ Text("Empty script, only timing") }, { menu = false; open = null; save(clip.copy(lines = Script.blank(clip.length, clip.roles.size))) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.NoteAdd, null) })
                 if (clip.link != null) DropdownMenuItem({ Text("Share as preset") }, { menu = false; model.sharePreset(clip) }, leadingIcon = { Icon(Icons.Rounded.Share, null) })
                 DropdownMenuItem({ Text("Delete") }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
@@ -107,7 +109,12 @@ fun EditorScreen(model: AppModel, id: String, onBack: () -> Unit, onAsk: (Clip) 
             if (clip.original == Original.REMOVE && !model.hasBed(clip)) KitCard(model)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle("Script", Modifier.weight(1f))
-                TextButton({ val more = Script.add(clip, place.longValue); if (more == null) model.tell("Every voice speaks here already") else { save(more); open = more.lines.firstOrNull { l -> clip.lines.none { it.id == l.id } }?.id } }) { Icon(Icons.Rounded.Add, null); Text("Line at ${fineClock(place.longValue / 100 * 100)}") }
+                fun add(sound: Boolean) {
+                    val more = Script.add(clip, place.longValue, sound)
+                    if (more == null) model.tell("Every voice speaks here already") else { save(more); open = more.lines.firstOrNull { l -> clip.lines.none { it.id == l.id } }?.id }
+                }
+                TextButton({ add(true) }) { Icon(Icons.Rounded.GraphicEq, null, Modifier.size(20.dp)); Spacer(Modifier.width(4.dp)); Text("Sound") }
+                TextButton({ add(false) }) { Icon(Icons.Rounded.Add, null); Text("Line at ${fineClock(place.longValue / 100 * 100)}") }
             }
             Stack(clip.lines) { l, shape ->
                 LineRow(clip, l, shape, open == l.id, last = !Script.merges(clip, l.id), onOpen = { open = if (open == l.id) null else l.id; playing = null; projector.seek(l.from) }, onPlay = { playing = l.from to l.to }, onChange = { f -> change(l, f) },
@@ -146,18 +153,19 @@ private fun LineRow(clip: Clip, l: Line, shape: Shape, open: Boolean, last: Bool
                 Box(Modifier.width(6.dp).height(40.dp).background(c.strong, CircleShape))
                 Column(Modifier.weight(1f)) {
                     Text("${clip.roleName(l.role)}  ${fineClock(l.from)}", style = MaterialTheme.typography.labelMedium, color = if (open) c.onContainer else c.strong)
-                    Text(l.text.ifBlank { "(no words)" }, maxLines = if (open) 6 else 2, overflow = TextOverflow.Ellipsis)
+                    Text(l.read().ifBlank { "(no words)" }, maxLines = if (open) 6 else 2, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onPlay) { Icon(Icons.Rounded.PlayArrow, "Play this line") }
             }
             if (open) Column(Modifier.comesIntoView().padding(start = 14.dp, end = 14.dp, bottom = 10.dp), Arrangement.spacedBy(10.dp)) {
                 // What is typed must not wait for the script to be saved and to come back.
                 var text by remember(l.id) { mutableStateOf(l.text) }
-                OutlinedTextField(text, { text = it.take(300); onChange { copy(text = text) } }, Modifier.fillMaxWidth(), label = { Text("Words") }, shape = corner(16.dp))
+                OutlinedTextField(text, { text = it.take(300); onChange { copy(text = text) } }, Modifier.fillMaxWidth(), label = { Text(if (l.sound) "Which sound" else "Words") }, shape = corner(16.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     clip.roles.forEachIndexed { i, r -> FilterChip(l.role == i, { onChange { copy(role = i) } }, { Text(r) }) }
                     FilterChip(!l.dubbed, { onChange { copy(role = Line.ORIGINAL) } }, { Text("Original voice") })
                 }
+                FilterChip(l.sound, { onChange { copy(sound = !sound) } }, { Text("A sound, no words") }, leadingIcon = { Icon(if (l.sound) Icons.Rounded.Check else Icons.Rounded.GraphicEq, null, Modifier.size(18.dp)) })
                 Edge("Starts", l.from, { d -> onChange { copy(from = (from + d).coerceIn(0, to - Clip.SHORTEST)) } }) { onChange { copy(from = here().coerceIn(0, to - Clip.SHORTEST)) } }
                 Edge("Ends", l.to, { d -> onChange { copy(to = (to + d).coerceIn(from + Clip.SHORTEST, clip.length)) } }) { onChange { copy(to = here().coerceIn(from + Clip.SHORTEST, clip.length)) } }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -15,8 +15,13 @@ enum class Original(val label: String, val about: String) {
 
 /** Something that is said between two times of the clip, in ms. */
 @Serializable
-data class Line(val id: Int, val from: Long, val to: Long, val text: String = "", /** A place in [Clip.roles], or [ORIGINAL]. */ val role: Int = 0) {
+data class Line(val id: Int, val from: Long, val to: Long, val text: String = "", /** A place in [Clip.roles], or [ORIGINAL]. */ val role: Int = 0,
+    /** Not said but made: a scream, a laugh. Then [text] says which sound it is. */ val sound: Boolean = false,
+) {
     val dubbed: Boolean get() = role != ORIGINAL
+
+    /** [text] as it is read: a sound stands in brackets, like in subtitles. */
+    fun read(text: String = this.text): String = if (sound) "(${text.trim().ifEmpty { "a sound" }})" else text
 
     /** Whether both are said at the same time, at least for a moment. */
     fun meets(other: Line): Boolean = from < other.to && other.from < to

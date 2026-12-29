@@ -1,19 +1,28 @@
 package com.l0gic0l.kowalski.sound
 
+import java.io.File
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.tanh
 import kotlin.random.Random
-import kotlinx.serialization.Serializable
+
+/** What can be dropped into a dub. */
+interface Noise { val label: String; val emoji: String; val sound: FloatArray }
+
+/** A noise that the person made, in a [file] of its own. */
+class OwnNoise(val file: File, override val label: String) : Noise {
+    override val emoji get() = "\uD83C\uDF99\uFE0F"
+    override val sound: FloatArray by lazy { runCatching { Wav.read(file).let { x -> FloatArray(x.frames) { x.data[it * x.channels] / 32768f } } }.getOrDefault(FloatArray(0)) }
+}
 
 /** Noises to drop into a dub. All of them are computed, so none belongs to anyone. */
-enum class Pad(val label: String, val emoji: String) {
+enum class Pad(override val label: String, override val emoji: String) : Noise {
     BOING("Boing", "\uD83C\uDF00"), HORN("Air horn", "\uD83D\uDCEF"), DRUM("Ba dum tss", "\uD83E\uDD41"), DING("Ding", "\uD83D\uDECE\uFE0F"),
     WHOOSH("Whoosh", "\uD83D\uDCA8"), POP("Pop", "\uD83C\uDF7E"), SAD("Womp womp", "\uD83D\uDE1E"), LASER("Laser", "\uD83D\uDD2B"),
     THUD("Thud", "\uD83D\uDD28"), BEEP("Censor", "\uD83E\uDD2C"), SLIDE("Slide up", "\uD83C\uDFBA"), ZAP("Zap", "\u26A1");
 
-    val sound: FloatArray by lazy {
+    override val sound: FloatArray by lazy {
         when (this) {
             BOING -> tone(0.7f) { t -> 170 + 130 * exp(-3 * t) * sin(2 * PI.toFloat() * 11 * t) + 120 * t }.fade(5f)
             HORN -> over(1.1f, listOf(311f, 392f, 466f).map { hz -> make(1.1f) { t -> tanh(4 * sin(TWO * hz * t) + 2 * sin(TWO * hz * 2.01f * t)) * 0.28f * minOf(1f, t * 60) * minOf(1f, (1.1f - t) * 12) } to 0f })
@@ -32,8 +41,7 @@ enum class Pad(val label: String, val emoji: String) {
 }
 
 /** A noise at a time of the clip, in ms. */
-@Serializable
-data class Drop(val pad: Pad, val at: Long)
+data class Drop(val pad: Noise, val at: Long)
 
 private const val TWO = (2 * PI).toFloat()
 private fun make(seconds: Float, f: (Float) -> Float) = FloatArray((seconds * RATE).toInt()) { f(it / RATE.toFloat()) }

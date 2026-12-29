@@ -376,6 +376,39 @@ class ScreensTest {
         assertEquals(Ask.Write(0, "Hand over the sandwich, Gerald."), seat.asked.last { it is Ask.Write })
     }
 
+    @Test fun `sounds and noises in the booth`() {
+        fill()
+        // Two of Ada's three lines are at the same time, and the second of them is a scream.
+        val loud = clip.copy(lines = clip.lines.map { if (it.id == 1) it.copy(from = 1_000, to = 3_000, text = "Scream", sound = true) else it })
+        val seat = play(room(Phase.RECORD).copy(clip = loud, cast = cast + (1 to "p0")))
+        rule.onNodeWithText("Or 2 lines in one go").assertExists()
+        rule.onNodeWithContentDescription("The next line").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Small penguin, a sound, 2.0 seconds").assertExists()
+        rule.onNodeWithText("(Scream)").assertExists()
+        shot("booth-sound")
+        session!!.noises.add(ShortArray(4_000) { 9_000 })
+        rule.onNodeWithText("Noises, timing and more").performScrollTo().performClick()
+        rule.onNodeWithText("Record a noise of your own").performScrollTo()
+        shot("booth-noises")
+        rule.onNodeWithText("Mine 1").performClick()
+        assertEquals("Mine 1", session!!.booth.value.drops.single().pad.label)
+        rule.onNodeWithContentDescription("Delete Mine 1").performClick()
+        assertTrue(session!!.noises.all.value.isEmpty())
+        assertEquals("what was dropped stays", 1, session!!.booth.value.drops.size)
+        assertTrue(seat.asked.none { it is Ask.Done })
+    }
+
+    @Test fun `a sound is added to the script`() {
+        fill(); show()
+        tab("Clips"); rule.onNodeWithText(clip.title).performClick()
+        rule.onNodeWithText("Sound").performScrollTo().performClick(); rule.waitForIdle()
+        shot("editor-sound")
+        rule.onNodeWithText("Which sound").performTextInput("Evil laugh")
+        rule.waitForIdle()
+        val line = model.shelf.clip(clip.id)!!.lines.single { it.sound }
+        assertEquals("Evil laugh", line.text); assertEquals("(Evil laugh)", line.read())
+    }
+
     @Test fun booth() {
         fill()
         val seat = play(room(Phase.RECORD).copy(until = 190_000))

@@ -173,6 +173,17 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         try { shelf.save(app.maker.script(clip) { m -> say(m.step.label, m.part); busyWith.value = clip.id to m }) } finally { busyWith.value = null }
     }
 
+    /** Adds a line to [clip] for each sound without words that is heard in it. */
+    fun findSounds(clip: Clip) = labor("Looking for sounds", "Listening to the clip") {
+        busyWith.value = clip.id to Making(Step.SOUNDS)
+        try {
+            val new = app.maker.sounds(clip)
+            val n = new.lines.count { l -> clip.lines.none { it.id == l.id } }
+            if (n > 0) shelf.save(new)
+            tell(if (n == 0) "No screams, laughs or the like were noticed" else if (n == 1) "One sound found" else "$n sounds found")
+        } finally { busyWith.value = null }
+    }
+
     /** Makes the sound without voices, for a clip that was made before the kit was there. */
     fun mute(clip: Clip) = labor("Taking the voices out", "Taking the voices out") {
         busyWith.value = clip.id to Making(Step.VOICES)
