@@ -38,7 +38,7 @@ tap() {
     if [ -n "$at" ]; then read -r a b c d <<<"$at"; adb shell input tap $(((a + c) / 2)) $(((b + d) / 2)); return; fi
     sleep 1
   done
-  echo "::error::There is no '$1' on the screen"; screen | grep -oP 'text="\K[^"]+'; adb exec-out screencap -p >$OUT/missing.png; adb logcat -d | grep -E ' (Finder|Guest|Session|AndroidRuntime) *:' | tail -n 40; exit 1
+  echo "::error::There is no '$1' on the screen"; screen | grep -oP 'text="\K[^"]+'; adb exec-out screencap -p >$OUT/missing.png; adb logcat -d | grep -E ' (App|Host|Finder|Guest|Session|Crash|NsdService) *:| E AndroidRuntime *:' | tail -n 60; exit 1
 }
 sees() { for _ in $(seq 20); do screen | grep -q "$1" && return; sleep 1; done; return 1; }
 # Closes the page that asks for a name. The stage also says "Your name", so only without the rest of the stage is it that page.
