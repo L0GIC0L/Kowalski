@@ -12,11 +12,14 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,7 +42,7 @@ class Finder(private val context: Context, /** Shows and requests are looked for
     val found: StateFlow<List<Found>> = seen.asStateFlow()
 
     private var told: NsdManager.RegistrationListener? = null
-    private var looking: NsdManager.DiscoveryListener? = null
+    private var looking: Job? = null
     /** Without it some phones do not hear what is meant for all. */
     private val ears by lazy { context.getSystemService(WifiManager::class.java).createMulticastLock("kowalski").apply { setReferenceCounted(false) } }
 
@@ -67,23 +70,44 @@ class Finder(private val context: Context, /** Shows and requests are looked for
         if (looking != null) return
         seen.value = emptyList()
         runCatching { ears.acquire() }
-        val searches = ConcurrentHashMap<String, Job>()
         val job = SupervisorJob(scope.coroutineContext[Job])
-        val at = CoroutineScope(scope.coroutineContext + job + Dispatchers.Default)
+        looking = job
+        CoroutineScope(scope.coroutineContext + job + Dispatchers.Default).launch {
+            var times = 0
+            while (true) {
+                search()
+                if (times++ == 0) Journal.note("Finder", "Nothing there yet, asking again")
+                delay(1_000)
+            }
+        }
+    }
+
+    /** Asks who is there, once, and follows whoever answers. It ends if nobody has for a while, as the question or its answer can get lost, or if Android gives up. */
+    private suspend fun search() = coroutineScope {
+        val searches = ConcurrentHashMap<String, Job>()
+        val over = CompletableDeferred<Unit>()
         fun gone(name: String) { searches.remove(name)?.cancel(); seen.update { all -> all.filter { it.name != name } } }
         val l = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(type: String) = Unit
-            override fun onServiceFound(i: NsdServiceInfo) { searches.put(i.serviceName, at.launch { follow(i) })?.cancel() }
+            override fun onServiceFound(i: NsdServiceInfo) { searches.put(i.serviceName, launch { follow(i) })?.cancel() }
             override fun onServiceLost(i: NsdServiceInfo) = gone(i.serviceName)
-            override fun onDiscoveryStopped(type: String) { job.cancel() }
-            override fun onStartDiscoveryFailed(type: String, error: Int) { Journal.note("Finder", "Cannot look: $error"); job.cancel() }
-            override fun onStopDiscoveryFailed(type: String, error: Int) { job.cancel() }
+            override fun onDiscoveryStopped(type: String) { over.complete(Unit) }
+            override fun onStartDiscoveryFailed(type: String, error: Int) { Journal.note("Finder", "Cannot look: $error"); over.complete(Unit) }
+            override fun onStopDiscoveryFailed(type: String, error: Int) { over.complete(Unit) }
         }
-        looking = l
-        runCatching { nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, l) }.onFailure { looking = null; job.cancel() }
+        try {
+            nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, l)
+            while (withTimeoutOrNull(PATIENCE) { over.await() } == null) if (searches.isEmpty()) break
+        } catch (e: RuntimeException) {
+            if (e is CancellationException) throw e
+            Journal.note("Finder", "Cannot look: $e")
+        } finally {
+            runCatching { nsd.stopServiceDiscovery(l) }
+            searches.values.forEach { it.cancel() }
+        }
     }
 
-    fun rest() { if (--lookers > 0) return; lookers = 0; looking?.let { runCatching { nsd.stopServiceDiscovery(it) } }; looking = null; if (told == null) runCatching { ears.release() } }
+    fun rest() { if (--lookers > 0) return; lookers = 0; looking?.cancel(); looking = null; if (told == null) runCatching { ears.release() } }
 
     /** Learns where [i] is, and hears of it when that changes, until the coroutine is cancelled. */
     private suspend fun follow(i: NsdServiceInfo) {
@@ -145,5 +169,7 @@ class Finder(private val context: Context, /** Shows and requests are looked for
         const val SHOWS = "_kowalski._tcp."
         const val REQUESTS = "_kowalskipost._tcp."
         private val one = Mutex()
+        /** How long to wait for a first answer before asking again, in ms. */
+        private const val PATIENCE = 10_000L
     }
 }

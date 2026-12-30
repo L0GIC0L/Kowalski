@@ -17,8 +17,12 @@ enum class Original(val label: String, val about: String) {
 @Serializable
 data class Line(val id: Int, val from: Long, val to: Long, val text: String = "", /** A place in [Clip.roles], or [ORIGINAL]. */ val role: Int = 0,
     /** Not said but made: a scream, a laugh. Then [text] says which sound it is. */ val sound: Boolean = false,
+    /** How much of what the clip still sounds like here is heard behind the dub, in percent. Taking the voices out leaves something of them. */ val behind: Int = 100,
 ) {
     val dubbed: Boolean get() = role != ORIGINAL
+
+    /** A part that is only made quieter: nobody dubs it, and it does not bring the voices of the clip back. */
+    val cover: Boolean get() = !dubbed && text.isBlank() && behind < 100
 
     /** [text] as it is read: a sound stands in brackets, like in subtitles. */
     fun read(text: String = this.text): String = if (sound) "(${text.trim().ifEmpty { "a sound" }})" else text
@@ -64,12 +68,15 @@ data class Clip(
     /** The lines that someone has to dub. */
     val parts: List<Line> get() = lines.filter { it.dubbed }
 
+    /** With the clip as loud behind some lines as [behind] says, by line. */
+    fun hushed(behind: Map<Int, Int>): Clip = if (behind.isEmpty()) this else copy(lines = lines.map { l -> behind[l.id]?.let { l.copy(behind = it.coerceIn(0, 100)) } ?: l })
+
     fun roleName(role: Int): String = if (role == Line.ORIGINAL) "Original voice" else roles.getOrNull(role) ?: "Voice ${role + 1}"
 
     /** In order, inside the clip and without a line that has no length. */
     fun tidy(): Clip = copy(
         roles = roles.take(MOST_ROLES).ifEmpty { listOf("Voice 1") },
-        lines = lines.map { it.copy(from = it.from.coerceIn(0, length), to = it.to.coerceIn(0, length), role = it.role.coerceIn(Line.ORIGINAL, roles.size.coerceIn(1, MOST_ROLES) - 1)) }
+        lines = lines.map { it.copy(from = it.from.coerceIn(0, length), to = it.to.coerceIn(0, length), role = it.role.coerceIn(Line.ORIGINAL, roles.size.coerceIn(1, MOST_ROLES) - 1), behind = it.behind.coerceIn(0, 100)) }
             .filter { it.to - it.from >= SHORTEST }.sortedBy { it.from }.take(MOST_LINES),
     )
 

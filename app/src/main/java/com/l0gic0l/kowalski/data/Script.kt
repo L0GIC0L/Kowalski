@@ -112,6 +112,12 @@ object Script {
     private fun id(clip: Clip) = (clip.lines.maxOfOrNull { it.id } ?: -1) + 1
     private fun put(clip: Clip, line: Line): Clip? = if (clip.lines.size >= Clip.MOST_LINES) null else clip.copy(lines = (clip.lines + line).sortedBy { it.from })
     /** The voices that say nothing during [line]. */
+    /** Makes the clip silent for a moment from [at] on, whoever is meant to speak there. */
+    fun cover(clip: Clip, at: Long): Clip {
+        val from = at.coerceIn(0, (clip.length - 1_500).coerceAtLeast(0))
+        return clip.copy(lines = clip.lines + Line((clip.lines.maxOfOrNull { it.id } ?: -1) + 1, from, minOf(from + 1_500, clip.length), role = Line.ORIGINAL, behind = 0)).tidy()
+    }
+
     private fun silent(clip: Clip, line: Line) = clip.roles.indices.filter { r -> clip.lines.none { it.role == r && it.meets(line) } }
 
     /** With [n] voices. Those that are too many hand their lines on to the first ones. */

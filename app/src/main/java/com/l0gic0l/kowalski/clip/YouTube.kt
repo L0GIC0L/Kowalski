@@ -77,11 +77,11 @@ class YouTube(private val context: Context, client: () -> OkHttpClient) {
     /** YouTube's player is a puzzle that takes a phone many seconds, so its solution is kept. */
     private fun ask(url: String) = YoutubeDLRequest(url).addOption("--cache-dir", File(context.cacheDir, "yt-dlp").path).addOption("--no-warnings").addOption("--no-playlist").addOption("--socket-timeout", "20").addOption("--extractor-retries", "1")
 
-    /** Videos that fit [words] and are not too long to fetch. */
-    suspend fun search(words: String): List<Video> {
+    /** Videos that fit [words], without the first [after] of them. */
+    suspend fun search(words: String, after: Int = 0): List<Video> {
         prepare()
         val url = "https://www.youtube.com/results".toHttpUrl().newBuilder().addQueryParameter("search_query", words).addQueryParameter("sp", "EgIQAQ==").build()
-        return videosOf(answer(ask(url.toString()).addOption("-J").addOption("--flat-playlist").addOption("--playlist-items", "1-30"))).filter { it.seconds <= LONGEST }
+        return videosOf(answer(ask(url.toString()).addOption("-J").addOption("--flat-playlist").addOption("--playlist-items", "${after + 1}-${after + PAGE}")))
     }
 
     /** What is known of the video behind [link]. */
@@ -113,7 +113,13 @@ class YouTube(private val context: Context, client: () -> OkHttpClient) {
         return said
     }
 
-    private fun wanted(sharp: Boolean): String { val most = "[height<=${if (sharp) 720 else 480}]"; return "(bv[vcodec^=avc1]$most/bv$most)+(ba[ext=m4a]/ba)/b$most/b" }
+    private fun wanted(sharp: Boolean): String {
+        val most = "[height<=${if (sharp) 720 else 480}]"
+        val sizes = (if (sharp) listOf(720, 480, 360, 240) else listOf(480, 360, 240)).joinToString("/", transform = ::sized)
+        return "($sizes/bv[vcodec^=avc1]$most/bv$most)+(ba[ext=m4a]/ba)/b$most/b"
+    }
+    /** The best pictures that are not too large to fetch, as those of a film are. */
+    private fun sized(height: Int) = "bv[vcodec^=avc1][height<=$height][filesize<450M]"
 
     private suspend fun answer(request: YoutubeDLRequest): JsonObject {
         val said = withTimeoutOrNull(LIMIT) { run(request, UUID.randomUUID().toString()) { } } ?: throw Trouble("YouTube did not answer in time. Try again.")
@@ -146,13 +152,13 @@ class YouTube(private val context: Context, client: () -> OkHttpClient) {
         val name = idOf(clean(link) + sharp)
         there(name)?.let { return it }
         // Those of other videos made room for this one long ago.
-        folder.listFiles().orEmpty().filter { !it.name.startsWith(name) }.sortedByDescending { it.lastModified() }.drop(4).forEach { it.delete() }
+        folder.listFiles().orEmpty().filter { !it.name.startsWith(name) }.sortedByDescending { it.lastModified() }.let { all -> var room = KEPT; all.filterIndexed { i, f -> room -= f.length(); i >= 4 || room < 0 } }.forEach { it.delete() }
         if (quickly(link, sharp, name, onPart)) return there(name)!!
         val height = if (sharp) 720 else 480
         var last = 0f
         var second = false
-        val request = ask(link).addOption("-f", "bv[vcodec^=avc1][height<=$height]/bv[height<=$height]/b[height<=$height]/b,ba[ext=m4a]/ba/b")
-            .addOption("--no-mtime").addOption("--fixup", "never").addOption("--max-filesize", "600M").addOption("-o", "${folder.path}/$name.%(vcodec.:4)s.%(ext)s")
+        val request = ask(link).addOption("-f", "${sized(height)}/${sized(360)}/${sized(240)}/bv[vcodec^=avc1][height<=$height]/bv[height<=$height]/b[height<=$height]/b,ba[ext=m4a]/ba/b")
+            .addOption("--no-mtime").addOption("--fixup", "never").addOption("--max-filesize", "1500M").addOption("-o", "${folder.path}/$name.%(vcodec.:4)s.%(ext)s")
         try {
             run(request, UUID.randomUUID().toString()) { p ->
                 if (p in 0f..100f) { if (p < last - 50) second = true; last = p; onPart(if (second) 0.88f + p / 100 * 0.12f else p / 100 * 0.88f) }
@@ -167,6 +173,8 @@ class YouTube(private val context: Context, client: () -> OkHttpClient) {
     /** Fetches the files of a video without yt-dlp, which knows only one connection. False when that does not work, and yt-dlp has to do it. */
     private suspend fun quickly(link: String, sharp: Boolean, name: String, onPart: (Float) -> Unit): Boolean {
         val from = sourcesOf(about(link, sharp)) ?: return false
+        val large = from.files.sumOf { it.second.size ?: 0 }
+        if (large > folder.usableSpace - (200L shl 20)) throw Trouble("There is not enough room on this phone for that video. It needs ${large shr 20} MB.")
         try {
             // YouTube refuses who comes before the time for ads is over.
             delay((from.from - System.currentTimeMillis()).coerceIn(0, 60_000))
@@ -201,12 +209,18 @@ class YouTube(private val context: Context, client: () -> OkHttpClient) {
 
     companion object {
         /** In seconds. A whole video is fetched to cut a piece out of it. */
-        const val LONGEST = 30 * 60
+        const val LONGEST = 4 * 3600
+        /** So many videos come with one search. */
+        const val PAGE = 30
+        /** Fetching a video of more seconds than this takes a while. */
+        const val LONG = 40 * 60
+        /** So much of fetched videos is kept for the next clip. */
+        private const val KEPT = 1L shl 30
         /** One request of a slow phone, with the puzzle and all. */
         private const val LIMIT = 90_000L
         /** YouTube's addresses work for about six hours. */
         private const val FRESH = 4L * 3600 * 1000
-        private const val LARGEST = 600L shl 20
+        private const val LARGEST = 1500L shl 20
         private const val CHECKED = "checked"
         private const val WEEK = 7L * 24 * 3600 * 1000
 
@@ -256,14 +270,16 @@ class YouTube(private val context: Context, client: () -> OkHttpClient) {
             if (j.words("live_status") in setOf("is_live", "is_upcoming")) throw Trouble("Live videos cannot be dubbed.")
             // When YouTube holds a video back, yt-dlp still answers, with little more than the address.
             val seconds = j.words("duration")?.toDoubleOrNull() ?: throw Trouble("YouTube does not give out this video right now. Try another connection or try later.")
-            if (seconds > LONGEST) throw Trouble("That video is longer than ${LONGEST / 60} minutes. Choose a shorter one.")
+            if (seconds > LONGEST) throw Trouble("That video is longer than ${LONGEST / 3600} hours. Choose a shorter one.")
             return Video(clean(link), j.words("title") ?: "Video", j.words("channel") ?: j.words("uploader").orEmpty(), j.words("thumbnail"), seconds)
         }
 
         internal fun videosOf(j: JsonObject): List<Video> = j.arr("entries").mapNotNull { it as? JsonObject }.mapNotNull { e ->
             val id = e.words("id") ?: return@mapNotNull null
-            // What is on the air has no length and no end.
-            val seconds = e.words("duration")?.toDoubleOrNull() ?: return@mapNotNull null
+            // What is on the air has no end.
+            if (e.words("live_status") in setOf("is_live", "is_upcoming") || e.words("concurrent_view_count") != null) return@mapNotNull null
+            // YouTube does not always say how long a video is. That is found out when it is opened.
+            val seconds = e.words("duration")?.toDoubleOrNull() ?: 0.0
             val picture = e.arr("thumbnails").mapNotNull { it as? JsonObject }.maxByOrNull { it.words("width")?.toIntOrNull() ?: 0 }?.words("url")
             Video("https://www.youtube.com/watch?v=$id", e.words("title") ?: "Video", e.words("channel") ?: e.words("uploader").orEmpty(), picture, seconds)
         }

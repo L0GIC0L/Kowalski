@@ -82,7 +82,9 @@ class RefereeTest {
         assertTrue(s.players.none { it.done })
         s = s.ask("p0", Ask.Done(true, 80)).ask("p1", Ask.Done(true, 50))
         assertEquals(listOf("p2"), s.waiting.map { it.id })
-        s = s.ask("p2", Ask.Done(true, 10))
+        val theirs = s.linesOf("p2").first().id
+        s = s.ask("p2", Ask.Done(true, 10, behind = s.clip!!.parts.associate { it.id to 20 }))
+        assertEquals("only behind their own lines", s.linesOf("p2").map { it.id }.toSet(), s.clip!!.lines.filter { it.behind == 20 }.map { it.id }.toSet()); assertTrue(s.clip!!.lines.any { it.id == theirs })
         assertEquals(Phase.MIX, s.phase)
         s = s.ask("p0", Ask.Mixed()).ask("p1", Ask.Cheer("!", "p2")).ask("p2", Ask.Cheer("!", "p2"))
         assertEquals("nobody cheers for themselves", mapOf("p2" to 1), s.cheers)
@@ -96,7 +98,7 @@ class RefereeTest {
         assertTrue(Referee.awards(s).any { it.second == "p2" })
         s = s.ask("p0", Ask.Lobby)
         assertEquals(listOf(180, 50, 215), s.players.map { it.points })
-        assertTrue(s.cast.isEmpty() && s.clip == clip.tidy())
+        assertTrue(s.cast.isEmpty() && s.clip!!.copy(lines = s.clip!!.lines.map { it.copy(behind = 100) }) == clip.tidy())
     }
 
     @Test fun nobodyWaitsForWhoLeft() {

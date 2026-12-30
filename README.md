@@ -15,9 +15,9 @@ Android 8.0 or later. Most phones take the `arm64-v8a` APK.
 
 ## A round
 
-1. **Clip.** Search YouTube, paste or share a link, or take a video of the phone. Choose up to five minutes of it. Guests can suggest clips, and the host plays one with a touch.
+1. **Clip.** Search YouTube, paste or share a link, or take a video of the phone. Choose up to five minutes of it; the video itself can be up to 4 hours long. Guests can suggest clips, and the host plays one with a touch.
 2. **Lobby.** The others find the show by themselves, scan the square code, or type seven letters. Each phone fetches the clip itself with yt-dlp. If YouTube is slow or refuses one, it takes the clip from the host.
-3. **Booth.** One line after the other: hear the original, record, hear yourself, go on. The words light up to read along. Pitch, loudness, effects and noises are there if you want them, also noises that you record yourself, and a touch plays your line with them. A line that you recorded again can go back to the take before. A row at the top shows live who records, how far everybody is, and who is done.
+3. **Booth.** One line after the other: the original plays, then you record when you are ready, hear yourself, and go on. The words light up to read along, and your voice is drawn over the original's, to see whether it sits right. Pitch, loudness, effects and noises are there if you want them, also noises that you record yourself, and a touch plays your line with them. A line that you recorded again can go back to the take before. Background noise is taken out of recordings, as much as you like, and all voices are brought to the same loudness. If the old voice still shines through, turn the clip down behind a line. Every recording is kept on the phone until the dub is done, so you can leave and go on later. A row at the top shows live who records, how far everybody is, and who is done.
 4. **Premiere.** With the last voice the host's phone mixes the dub. It starts by itself on all phones at the same moment, and cheers fly over it.
 5. **Votes and points.** Then the next clip, or the same one with new roles. The dub stays on every phone, to share or save, with its words on the video if you like.
 
@@ -49,7 +49,7 @@ to the original voice. **Two or more voices can speak at once**: tap "Add a voic
 
 Up to 2 seconds of the video before and after come along with each new clip, as room for extra sounds, and the microphone listens a little before and after every line.
 
-What becomes of the original voices is up to each clip: they are **cut out** while music and noises stay (where nobody speaks, the original sound is left alone), **muted** under each line, or **kept low**.
+What becomes of the original voices is up to each clip: they are **cut out** while music and noises stay (where nobody speaks, the original sound is left alone), **muted** under each line, or **kept low**. Behind each line, and for any other stretch, the clip can be turned down or blocked out by hand. "Behind a dub" plays the clip as it will be heard.
 
 The **auto kit** (220 MB, fetched once when you want it) does the automatic part on the phone itself, with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx):
 it removes voices, writes English captions, tells speakers apart, and notices sounds without words. Without it, scripts come from YouTube only and lines are muted.

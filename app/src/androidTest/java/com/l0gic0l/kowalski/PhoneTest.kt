@@ -22,6 +22,7 @@ import com.l0gic0l.kowalski.game.Rules
 import com.l0gic0l.kowalski.net.Files
 import com.l0gic0l.kowalski.net.Guest
 import com.l0gic0l.kowalski.net.Host
+import com.l0gic0l.kowalski.play.Drafts
 import com.l0gic0l.kowalski.play.Booth
 import com.l0gic0l.kowalski.play.Session
 import com.l0gic0l.kowalski.sound.Decoder
@@ -218,6 +219,54 @@ class PhoneTest {
         } finally { host.close() }
     }
 
+    /** Somebody leaves right after recording, and finds everything again in the next show with this clip. */
+    @Test fun recordingsAreKept() = runBlocking {
+        val made = app.maker.make(Video("", "Kept", "", null, 12.0), Raw(asset("whole.mp4")), 2_000, 8_000) {}
+        val clip = made.copy(lines = listOf(Line(0, 1_000, 1_800, "One", 0), Line(1, 2_600, 3_400, "Two", 1)))
+        app.shelf.save(clip)
+        val folder = File(box, "drafts")
+        /** A show by one person, up to the booth. */
+        suspend fun inBooth(name: String, drafts: Drafts, then: suspend (Session) -> Unit) {
+            val at = File(box, name).apply { mkdirs() }
+            val host = Host("Ada", "A", name, at, files = { null })
+            host.open()
+            try {
+                withContext(Dispatchers.Main) {
+                    val s = Session(app, host, app.shelf, app.maker, app.studio, app.prefs, at, drafts)
+                    host.ask(Ask.Pick(clip, false))
+                    withTimeout(60_000) { host.show.first { x -> x!!.clip != null && x.players.all { it.ready } } }
+                    host.ask(Ask.Start(7, host.now()))
+                    withTimeout(10_000) { host.show.first { it?.phase == Phase.RECORD } }
+                    then(s)
+                    s.close()
+                }
+            } finally { host.close() }
+        }
+        val first = Drafts(folder)
+        var before = 0L
+        inBooth("first", first) { s ->
+            s.record(clip.lines[0]); s.idle()
+            s.record(clip.lines[1]); s.idle(); s.record(clip.lines[1]); s.idle()
+            // The third recording of a line looks like the second to the booth, and has to be written all the same.
+            before = System.currentTimeMillis()
+            s.record(clip.lines[1]); assertEquals(setOf(0, 1), s.idle().recorded)
+        }
+        withTimeout(10_000) { first.all.first { d -> d.any { it.takes.keys == setOf(0, 1) && it.at >= before } } }
+        // As after a restart: only what is on the disk counts.
+        val again = Drafts(folder)
+        val draft = again.find("show ${clip.id}")!!
+        assertTrue(draft.alone)
+        assertEquals(setOf(0, 1), again.takes(draft, clip.lines).keys)
+        inBooth("second", again) { s ->
+            assertEquals(setOf(0, 1), withTimeout(10_000) { s.booth.first { it.back } }.recorded)
+            s.submit()
+            withTimeout(120_000) { s.seat.show.first { it!!.phase >= Phase.SCREEN || it.trouble != null } }.let { assertNull(it!!.trouble) }
+            // They go once the dub is on the shelf, and not before.
+            withTimeout(30_000) { s.saved.first { it != null } }
+            assertTrue(again.all.value.isEmpty())
+        }
+    }
+
     /** The part of the kit that finds sounds is fetched and listens. */
     @Test fun soundsAreFound() = runBlocking {
         app.kit.fetch(listOf(Tool.SOUNDS))
@@ -287,20 +336,23 @@ class PhoneTest {
         fun find(what: String, fits: (android.view.accessibility.AccessibilityNodeInfo) -> Boolean): android.view.accessibility.AccessibilityNodeInfo {
             // Not only in the window in front, as a message of the system may lie over the app on an emulator that has just started.
             repeat(200) { seen().firstOrNull(fits)?.let { return it }; Thread.sleep(100) }
-            throw AssertionError("There is no $what, but " + seen().joinToString { "${it.packageName}/${it.className}: ${it.text ?: it.contentDescription}" } + shell("dumpsys window").lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it })
+            throw AssertionError("There is no $what, but " + seen().filter { it.packageName == app.packageName }.joinToString { "${it.packageName}/${it.className}: ${it.text ?: it.contentDescription}" } + shell("dumpsys window").lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it })
         }
         val field = find("field") { it.isEditable }
         android.util.Log.i("PhoneTest", "In front: " + shell("dumpsys window").lines().filter { "mCurrentFocus" in it })
-        // The field may have been drawn anew since it was found. Then the text goes nowhere, and Android says so here.
+        // The field may have been drawn anew since it was found, and then the text goes nowhere. What is read back comes from a cache that
+        // forgets only when the app reports a change, which it may not do yet right after its start. So the field itself is asked again.
         var typed = field
         for (turn in 1..20) {
             val taken = typed.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Evil laugh") })
             Thread.sleep(500)
             typed = find("field") { it.isEditable }
-            android.util.Log.i("PhoneTest", "Typed, turn $turn: taken $taken, now '${typed.text}'")
+            val cached = typed.text
+            val there = typed.refresh()
+            android.util.Log.i("PhoneTest", "Typed, turn $turn: taken $taken, cached '$cached', now '${typed.text}', there $there")
             if (typed.text?.toString() == "Evil laugh") break
         }
-        find("name in the field") { it.isEditable && it.text?.toString() == "Evil laugh" }
+        assertEquals("Evil laugh", typed.text?.toString())
         find("button") { it.isClickable && all(it).any { n -> n.text?.toString() == "Keep" } }.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
         repeat(50) { if (got.get() == null) Thread.sleep(100) }
         here.runOnMainSync { page.finish() }

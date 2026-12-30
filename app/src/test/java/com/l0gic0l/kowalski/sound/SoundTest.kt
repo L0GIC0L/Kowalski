@@ -170,6 +170,75 @@ class SoundTest {
         folder.deleteRecursively()
     }
 
+    @Test fun noiseIsTakenOutAndTheVoiceStays() {
+        val r = kotlin.random.Random(5)
+        val size = samples(4000)
+        fun voice(i: Int): Float { val t = i / RATE.toFloat(); return if (t in 1f..2.8f) 0.2f * sin(2 * PI.toFloat() * 220 * t) * (0.6f + 0.4f * sin(2 * PI.toFloat() * 3 * t)) else 0f }
+        val x = FloatArray(size) { voice(it) + (r.nextFloat() - 0.5f) * 0.06f }
+        fun rms(x: FloatArray, a: Long, b: Long) = kotlin.math.sqrt((samples(a) until samples(b)).map { x[it] * x[it] }.average()).toFloat()
+        assertTrue("off means untouched", Clean.on(x, 0) === x)
+        val half = Clean.on(x, 50); val all = Clean.on(x, 100)
+        assertTrue("half ${rms(half, 200, 800)}", rms(half, 200, 800) < rms(x, 200, 800) / 5)
+        assertTrue("all ${rms(all, 200, 800)}", rms(all, 200, 800) < rms(half, 200, 800) / 3)
+        val clear = FloatArray(size, ::voice)
+        for (y in listOf(half, all)) assertEquals(1f, rms(y, 1300, 2500) / rms(clear, 1300, 2500), 0.1f)
+        // It is still the same voice at the same place, and not only as loud.
+        assertTrue(rms(FloatArray(size) { half[it] - clear[it] }, 1300, 2500) < rms(FloatArray(size) { x[it] - clear[it] }, 1300, 2500))
+        // A scream that fills the whole recording is not taken for noise.
+        val scream = FloatArray(size) { 0.3f * sin(2 * PI.toFloat() * 900 * it / RATE) }
+        assertEquals(1f, rms(Clean.on(scream, 100), 500, 3500) / rms(scream, 500, 3500), 0.05f)
+    }
+
+    @Test fun everybodyIsAboutAsLoud() {
+        // From far away and quiet, up to right into the microphone, plain and with effects.
+        val c = clip.copy(lines = listOf(Line(0, 1000, 3000)))
+        val louds = listOf(0.004f, 0.03f, 0.3f, 0.9f).flatMap { v -> listOf(Effect.NONE, Effect.RADIO, Effect.GHOST, Effect.UNDERWATER, Effect.GIANT).map { e ->
+            val take = ShortArray(samples(6000)).also { shorts(tone(300f, 2000, v)).copyInto(it, samples(1000)) }
+            val to = temp(); Mixer.voice(c, c.lines, all(c.lines, take), mapOf(0 to e), emptyList(), 0, to); loud(Wav.read(to).data, 1300, 2600)
+        } }
+        assertTrue("$louds", louds.max() / louds.min() < 1.8f)
+    }
+
+    @Test fun recordingsAreKept() {
+        val at = temp().also { it.delete() }
+        val c = clip.copy(lines = lines)
+        val take = com.l0gic0l.kowalski.sound.Take(1234, ShortArray(5000) { it.toShort() })
+        val d = com.l0gic0l.kowalski.play.Draft("k", c, 5, 2, mapOf(0 to take.at, 1 to 0), effects = mapOf(0 to Effect.GIANT), drops = listOf("Boing" to 100L))
+        com.l0gic0l.kowalski.play.Drafts(at).save(d, mapOf(0 to take, 1 to com.l0gic0l.kowalski.sound.Take(0, ShortArray(10))))
+        val again = com.l0gic0l.kowalski.play.Drafts(at)
+        assertEquals(d, again.find("k"))
+        val moved = c.lines.map { if (it.id == 1) it.copy(to = it.to + 100) else it }
+        val back = again.takes(d, moved)
+        assertEquals("a line that was moved is recorded again", setOf(0), back.keys)
+        assertEquals(1234, back.getValue(0).at); assertTrue(back.getValue(0).data.contentEquals(take.data))
+        again.delete("k"); assertTrue(at.listFiles().orEmpty().isEmpty()); at.deleteRecursively()
+    }
+
+    @Test fun theClipCanBeQuieterBehindALine() {
+        val under = file(Pcm(2, ShortArray(samples(6000) * 2) { 10_000 }))
+        fun mixed(c: Clip) = temp().let { Mixer.mix(under, emptyList(), it, behind = Mixer.behind(c)); Wav.read(it).data }
+        fun at(x: ShortArray, ms: Long) = x[samples(ms) * 2] / 10_000f
+        assertEquals(null, Mixer.behind(clip))
+        val half = mixed(clip.hushed(mapOf(0 to 50)))
+        assertEquals(0.5f, at(half, 1500), 0.02f)
+        // What is left of a voice begins a little before the line and ends a little after it.
+        assertEquals(0.5f, at(half, 800), 0.02f); assertEquals(0.5f, at(half, 2200), 0.02f)
+        assertEquals(1f, at(half, 500), 0.02f); assertEquals(1f, at(half, 2500), 0.02f)
+        val cover = Line(9, 5000, 5500, role = Line.ORIGINAL, behind = 0)
+        val c = clip.copy(lines = clip.lines + cover)
+        assertTrue(cover.cover); assertEquals(0f, at(mixed(c), 5250), 0.001f); assertEquals(1f, at(mixed(c), 1500), 0.02f)
+        // It says how loud the clip is, and does not bring the old voices back.
+        assertEquals(0f, Mixer.originalGain(clip.copy(lines = listOf(Line(0, 1000, 3000), Line(1, 1500, 2500, role = Line.ORIGINAL, behind = 40))), true)[2000], 0.001f)
+    }
+
+    @Test fun theClipRunsIntoTheLine() {
+        fun flat(v: Int) = file(Pcm(2, ShortArray(samples(6000) * 2) { v.toShort() }))
+        val to = temp()
+        Mixer.splice(flat(8_000), flat(2_000), 3_000, to, 1_000L..5_000L)
+        val x = Wav.read(to).data
+        assertEquals(8_000, x[samples(2_800) * 2].toInt()); assertEquals(2_000, x[samples(3_010) * 2].toInt()); assertEquals(0, x[samples(500) * 2].toInt())
+    }
+
     @Test fun aLineCanBeLouder() {
         val take = ShortArray(samples(6000)).also { shorts(tone(440f, 800, 0.2f)).copyInto(it, samples(1100)) }
         fun at(by: Int) = temp().let { Mixer.voice(clip, listOf(lines[0]), all(lines, take), emptyMap(), emptyList(), 0, it, louds = mapOf(0 to by)); loud(Wav.read(it).data, 1200, 1800) }

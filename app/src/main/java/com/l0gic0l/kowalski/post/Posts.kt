@@ -35,7 +35,7 @@ import kotlinx.serialization.Serializable
 
 /** What one person recorded for a request: all of the voices [roles], in one file. */
 @Serializable
-data class Answer(val request: String, val who: String, val name: String, val face: String, val roles: Set<Int>, val at: Long = 0, val timing: Int = 0)
+data class Answer(val request: String, val who: String, val name: String, val face: String, val roles: Set<Int>, val at: Long = 0, val timing: Int = 0, /** How loud the clip is behind some of the lines, in percent. */ val behind: Map<Int, Int> = emptyMap())
 
 /** A clip that goes round until every voice has been recorded. */
 @Serializable
@@ -163,7 +163,8 @@ class Posts(private val at: File, private val shelf: Shelf, private val maker: M
     suspend fun combine(id: String, tell: (Float) -> Unit = {}): Dub = mixing.withLock {
         val r = request(id) ?: throw Trouble("The request is gone.")
         if (r.answers.isEmpty()) throw Trouble("Nobody has recorded anything yet.")
-        val clip = r.clip.copy(lines = r.clip.lines.map { if (it.role in r.open) it.copy(role = Line.ORIGINAL) else it })
+        val heard = r.clip.hushed(r.answers.flatMap { a -> a.behind.entries.filter { (l, _) -> r.clip.lines.any { it.id == l && it.role in a.roles } } }.associate { it.toPair() })
+        val clip = heard.copy(lines = heard.lines.map { if (it.role in r.open) it.copy(role = Line.ORIGINAL, behind = 100) else it })
         val video = video(r).takeIf { it.exists() } ?: maker.footage(r.clip) { tell(it * 0.5f) }
         scratch.mkdirs()
         val wav = File(scratch, "post-${idOf(id)}.wav")
@@ -173,7 +174,7 @@ class Posts(private val at: File, private val shelf: Shelf, private val maker: M
         try {
             runInterruptible(Dispatchers.IO) {
                 Decoder.ground(clip, video, bed(r).takeIf { it.exists() }, ground)
-                Mixer.mix(ground, r.answers.map { take(r, it) }, wav)
+                Mixer.mix(ground, r.answers.map { take(r, it) }, wav, behind = Mixer.behind(clip))
             }
             studio.join(video, wav, to) { tell(0.6f + it * 0.4f) }
             runCatching { studio.poster(to, clip.length, poster) }

@@ -1,0 +1,11 @@
+- The original line plays instead of 3 2 1, then you record
+- Turn down or block out the clip's sound anywhere
+- Slider for background noise in recordings
+- All voices equally loud
+- See your voice over the original's
+- Recordings are kept if you leave or the app closes
+- Search shows videos over 30 minutes too, up to 4 hours
+- Hold plus and minus to move times fast
+- Booth and editor in tabs
+
+Works with 3.0 and 3.1. If such a phone hosts, the clip is not turned down.

@@ -34,6 +34,10 @@ data class UiPrefs(
     val name: String = "",
     val face: String = "\uD83D\uDC27",
 
+    /** The original of a line plays when it comes up, before anything is recorded. */
+    val playFirst: Boolean = true,
+    /** How much of a steady noise is taken out of recordings, from 0 to 100. */
+    val clean: Int = 50,
     val guide: Guide = Guide.HEADPHONES,
     /** Moves everything that is recorded, in ms, for headphones that are late. */
     val nudge: Int = 0,

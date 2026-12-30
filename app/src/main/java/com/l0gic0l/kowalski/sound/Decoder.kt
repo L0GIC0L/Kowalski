@@ -21,14 +21,15 @@ object Decoder {
     /** The same into the file [to], for sounds that are too long for memory. False when there is no sound. */
     fun write(file: File, most: Long, to: File): Boolean = Wav.Writer(to, 2, samples(most)).use { w -> run(file, samples(most)) { part, n, at -> w.write(part, n, at) } }
 
-    /** What is heard behind the dub of [clip], out of the sound of [video] and the [bed] without voices. */
-    fun ground(clip: Clip, video: File, bed: File?, to: File) {
+    /** What is heard behind the dub of [clip], out of the sound of [video] and the [bed] without voices. The sound of the video itself goes to [keep]. */
+    fun ground(clip: Clip, video: File, bed: File?, to: File, keep: File? = null) {
         val a = File(to.path + ".a")
         val b = File(to.path + ".b")
         val draft = File(to.path + ".draft")
         try {
             val original = a.takeIf { write(video, clip.length, it) }
             Mixer.ground(clip, original, bed?.let { f -> b.takeIf { write(f, clip.length, it) } }, draft)
+            if (keep != null) { keep.delete(); original?.renameTo(keep) }
             to.delete()
             if (!draft.renameTo(to)) throw IOException("The sound kept its first name")
         } finally { a.delete(); b.delete(); draft.delete() }

@@ -19,7 +19,13 @@ class YouTubeTest {
     @Test fun aVideoThatIsHeldBackIsNotCalledLive() {
         assertTrue("does not give out" in trouble("""{"id":"jNQXAC9IVRw","title":"youtube video #jNQXAC9IVRw","duration":null,"formats":[]}"""))
         assertTrue("Live" in trouble("""{"title":"News","live_status":"is_live"}"""))
-        assertTrue("longer" in trouble("""{"title":"Film","duration":7200}"""))
+        assertTrue("longer" in trouble("""{"title":"Film","duration":20000}"""))
+    }
+
+    @Test fun nothingIsHiddenInASearch() {
+        val found = YouTube.videosOf(parse("""{"entries":[{"id":"aaaaaaaaaaa","title":"Planet","duration":3480},{"id":"bbbbbbbbbbb","title":"No length told"},{"id":"ccccccccccc","title":"On the air","live_status":"is_live"},{"id":"ddddddddddd","title":"Short","duration":40}]}"""))
+        assertEquals(listOf("Planet" to 3480.0, "No length told" to 0.0, "Short" to 40.0), found.map { it.title to it.seconds })
+        assertEquals(3480.0, YouTube.videoOf(parse("""{"title":"Planet","duration":3480}"""), link).seconds, 0.0)
     }
 
     @Test fun addressesAreFound() {
