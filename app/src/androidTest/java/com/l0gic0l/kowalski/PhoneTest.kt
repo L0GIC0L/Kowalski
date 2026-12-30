@@ -336,20 +336,23 @@ class PhoneTest {
         fun find(what: String, fits: (android.view.accessibility.AccessibilityNodeInfo) -> Boolean): android.view.accessibility.AccessibilityNodeInfo {
             // Not only in the window in front, as a message of the system may lie over the app on an emulator that has just started.
             repeat(200) { seen().firstOrNull(fits)?.let { return it }; Thread.sleep(100) }
-            throw AssertionError("There is no $what, but " + seen().joinToString { "${it.packageName}/${it.className}: ${it.text ?: it.contentDescription}" } + shell("dumpsys window").lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it })
+            throw AssertionError("There is no $what, but " + seen().filter { it.packageName == app.packageName }.joinToString { "${it.packageName}/${it.className}: ${it.text ?: it.contentDescription}" } + shell("dumpsys window").lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it })
         }
         val field = find("field") { it.isEditable }
         android.util.Log.i("PhoneTest", "In front: " + shell("dumpsys window").lines().filter { "mCurrentFocus" in it })
-        // The field may have been drawn anew since it was found. Then the text goes nowhere, and Android says so here.
+        // The field may have been drawn anew since it was found, and then the text goes nowhere. What is read back comes from a cache that
+        // forgets only when the app reports a change, which it may not do yet right after its start. So the field itself is asked again.
         var typed = field
         for (turn in 1..20) {
             val taken = typed.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Evil laugh") })
             Thread.sleep(500)
             typed = find("field") { it.isEditable }
-            android.util.Log.i("PhoneTest", "Typed, turn $turn: taken $taken, now '${typed.text}'")
+            val cached = typed.text
+            val there = typed.refresh()
+            android.util.Log.i("PhoneTest", "Typed, turn $turn: taken $taken, cached '$cached', now '${typed.text}', there $there")
             if (typed.text?.toString() == "Evil laugh") break
         }
-        find("name in the field") { it.isEditable && it.text?.toString() == "Evil laugh" }
+        assertEquals("Evil laugh", typed.text?.toString())
         find("button") { it.isClickable && all(it).any { n -> n.text?.toString() == "Keep" } }.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
         repeat(50) { if (got.get() == null) Thread.sleep(100) }
         here.runOnMainSync { page.finish() }
