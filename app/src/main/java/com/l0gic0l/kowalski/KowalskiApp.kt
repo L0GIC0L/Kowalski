@@ -43,6 +43,7 @@ class KowalskiApp : Application(), SingletonImageLoader.Factory {
     val finder by lazy { Finder(this) }
     /** Finds requests that others offer in this network. */
     val nearby by lazy { Finder(this, Finder.REQUESTS) }
+    val drafts by lazy { com.l0gic0l.kowalski.play.Drafts(File(filesDir, "drafts")) }
     val posts by lazy { Posts(File(filesDir, "posts").apply { mkdirs() }, shelf, maker, studio, File(cacheDir, "scratch")) }
     val keeper by lazy { Keeper(this, shelf, prefs, scope, ::outgoing) }
     val backstage by lazy { Backstage(this) }

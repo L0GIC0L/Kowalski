@@ -22,6 +22,7 @@ import com.l0gic0l.kowalski.game.Rules
 import com.l0gic0l.kowalski.net.Files
 import com.l0gic0l.kowalski.net.Guest
 import com.l0gic0l.kowalski.net.Host
+import com.l0gic0l.kowalski.play.Drafts
 import com.l0gic0l.kowalski.play.Booth
 import com.l0gic0l.kowalski.play.Session
 import com.l0gic0l.kowalski.sound.Decoder
@@ -216,6 +217,52 @@ class PhoneTest {
                 s.close()
             }
         } finally { host.close() }
+    }
+
+    /** Somebody leaves right after recording, and finds everything again in the next show with this clip. */
+    @Test fun recordingsAreKept() = runBlocking {
+        val made = app.maker.make(Video("", "Kept", "", null, 12.0), Raw(asset("whole.mp4")), 2_000, 8_000) {}
+        val clip = made.copy(lines = listOf(Line(0, 1_000, 1_800, "One", 0), Line(1, 2_600, 3_400, "Two", 1)))
+        app.shelf.save(clip)
+        val folder = File(box, "drafts")
+        /** A show by one person, up to the booth. */
+        suspend fun inBooth(name: String, drafts: Drafts, then: suspend (Session) -> Unit) {
+            val at = File(box, name).apply { mkdirs() }
+            val host = Host("Ada", "A", name, at, files = { null })
+            host.open()
+            try {
+                withContext(Dispatchers.Main) {
+                    val s = Session(app, host, app.shelf, app.maker, app.studio, app.prefs, at, drafts)
+                    host.ask(Ask.Pick(clip, false))
+                    withTimeout(60_000) { host.show.first { x -> x!!.clip != null && x.players.all { it.ready } } }
+                    host.ask(Ask.Start(7, host.now()))
+                    withTimeout(10_000) { host.show.first { it?.phase == Phase.RECORD } }
+                    then(s)
+                    s.close()
+                }
+            } finally { host.close() }
+        }
+        val first = Drafts(folder)
+        var before = 0L
+        inBooth("first", first) { s ->
+            s.record(clip.lines[0]); s.idle()
+            s.record(clip.lines[1]); s.idle(); s.record(clip.lines[1]); s.idle()
+            // The third recording of a line looks like the second to the booth, and has to be written all the same.
+            before = System.currentTimeMillis()
+            s.record(clip.lines[1]); assertEquals(setOf(0, 1), s.idle().recorded)
+        }
+        withTimeout(10_000) { first.all.first { d -> d.any { it.takes.keys == setOf(0, 1) && it.at >= before } } }
+        // As after a restart: only what is on the disk counts.
+        val again = Drafts(folder)
+        val draft = again.find("show ${clip.id}")!!
+        assertTrue(draft.alone)
+        assertEquals(setOf(0, 1), again.takes(draft, clip.lines).keys)
+        inBooth("second", again) { s ->
+            assertEquals(setOf(0, 1), withTimeout(10_000) { s.booth.first { it.back } }.recorded)
+            s.submit()
+            withTimeout(120_000) { s.seat.show.first { it!!.phase >= Phase.SCREEN || it.trouble != null } }.let { assertNull(it!!.trouble) }
+            withTimeout(10_000) { again.all.first { it.isEmpty() } }
+        }
     }
 
     /** The part of the kit that finds sounds is fetched and listens. */

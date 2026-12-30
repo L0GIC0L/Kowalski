@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.l0gic0l.kowalski.KowalskiApp
@@ -110,6 +111,9 @@ class ScreensTest {
         to.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
     }
 
+    /** Waits for something that comes from another thread. waitUntil alone only sleeps here, and what was posted to the main thread would never run. */
+    private fun await(ms: Long, that: () -> Boolean) = rule.waitUntil(ms) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); that() }
+
     private fun fill() {
         for ((i, c) in listOf(clip, clip.copy(id = "news", title = "Weatherman loses his umbrella", made = 4), clip.copy(id = "cook", title = "The soup that fought back", made = 3)).withIndex()) {
             model.shelf.folder(c).mkdirs(); model.shelf.video(c).writeText("x"); picture(model.shelf.poster(c), 0xFF2B5876.toInt() + i * 0x401000, 0xFF4E9FAF.toInt() + i * 0x300000); model.shelf.save(c)
@@ -124,13 +128,13 @@ class ScreensTest {
      */
     private fun warm() { val f = File(app.cacheDir, "warm.jpg"); picture(f, 0, 0); ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) }
 
-    @Before fun start() { warm(); app.prefs.change { UiPrefs(dynamicColor = false, reduceMotion = true, name = "Ada") }; model.shelf.clips.value.forEach(model.shelf::delete); model.shelf.dubs.value.forEach(model.shelf::delete) }
-    @After fun end() { session?.close(); model.leave() }
+    @Before fun start() { warm(); app.prefs.change { UiPrefs(dynamicColor = false, reduceMotion = true, name = "Ada", playFirst = false) }; model.shelf.clips.value.forEach(model.shelf::delete); model.shelf.dubs.value.forEach(model.shelf::delete) }
+    @After fun end() { session?.close(); model.leave(); app.drafts.all.value.forEach { app.drafts.delete(it.key) } }
 
     private fun show(fold: Fold = Fold(), opening: Opening? = null) = mutableStateOf(opening).let { o -> rule.setContent { Shell(model, o, fold) } }
     private fun play(show: Show, hosting: Boolean = true): Chair {
         val chair = Chair(hosting, show)
-        val s = Session(app, chair, model.shelf, app.maker, app.studio, app.prefs, File(app.cacheDir, "box")).also { session = it }
+        val s = Session(app, chair, model.shelf, app.maker, app.studio, app.prefs, File(app.cacheDir, "box"), app.drafts).also { session = it }
         rule.setContent { KowalskiTheme(app.prefs.now) { BoxWithConstraints { CompositionLocalProvider(LocalRoom provides roomFor(maxWidth, maxHeight, Fold())) { ShowScreen(model, s) {} } } } }
         return chair
     }
@@ -235,6 +239,7 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Undo").performClick()
         rule.waitForIdle()
         assertEquals(clip.lines, model.shelf.clip("penguins")!!.lines)
+        rule.onNodeWithText("Voices").performScrollTo().performClick()
         rule.onNodeWithContentDescription("One voice less").performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals(2, model.shelf.clip("penguins")!!.roles.size)
@@ -254,7 +259,7 @@ class ScreensTest {
         rule.onNodeWithText("What shall we dub?").assertExists()
         rule.onNodeWithText("Pick a clip").performClick()
         rule.onNodeWithText(clip.title).performClick()
-        rule.waitUntil(5_000) { model.session.value?.seat?.show?.value?.clip?.id == "penguins" }
+        await(5_000) { model.session.value?.seat?.show?.value?.clip?.id == "penguins" }
         rule.waitForIdle()
         rule.onNodeWithText("Start the show").assertIsEnabled()
         rule.onNodeWithContentDescription("Back").performClick()
@@ -293,7 +298,7 @@ class ScreensTest {
         model.shelf.bed(clip).writeText("bed")
         tab("Clips"); rule.onNodeWithText(clip.title).performClick()
         rule.onNodeWithText("Ask others for their voices").performScrollTo().performClick()
-        rule.waitUntil(5_000) { model.posts.all.value.isNotEmpty() }
+        await(5_000) { model.posts.all.value.isNotEmpty() }
         shot("request-mine")
         val mine = model.posts.all.value.single()
         assertEquals(listOf(0, 1, 2), mine.open)
@@ -344,8 +349,8 @@ class ScreensTest {
         shot("stage-requests")
         val r = kotlinx.coroutines.runBlocking { model.posts.ask(clip, "Ada", "x") }
         rule.runOnUiThread { model.record(r, setOf(0)) }
-        rule.waitUntil(10_000) { model.session.value?.seat?.show?.value?.phase == Phase.LOBBY || model.session.value?.seat?.show?.value?.phase == Phase.RECORD }
-        rule.waitUntil(10_000) { model.session.value?.seat?.show?.value?.phase == Phase.RECORD }
+        await(10_000) { model.session.value?.seat?.show?.value?.phase == Phase.LOBBY || model.session.value?.seat?.show?.value?.phase == Phase.RECORD }
+        await(10_000) { model.session.value?.seat?.show?.value?.phase == Phase.RECORD }
         shot("request-booth")
         rule.onNodeWithText("Tap the microphone to record").assertExists()
         rule.onNodeWithContentDescription("Play").assertExists()
@@ -387,7 +392,7 @@ class ScreensTest {
         rule.onNodeWithText("(Scream)").assertExists()
         shot("booth-sound")
         session!!.noises.add(ShortArray(4_000) { 9_000 })
-        rule.onNodeWithText("Noises, timing and more").performScrollTo().performClick()
+        rule.onNodeWithText("Noises").performScrollTo().performClick()
         rule.onNodeWithText("Record a noise of your own").performScrollTo()
         shot("booth-noises")
         rule.onNodeWithText("Mine 1").performClick()
@@ -399,7 +404,10 @@ class ScreensTest {
         @Suppress("UNCHECKED_CAST") val state = com.l0gic0l.kowalski.play.Session::class.java.getDeclaredField("state").apply { isAccessible = true }.get(session) as kotlinx.coroutines.flow.MutableStateFlow<com.l0gic0l.kowalski.play.Booth>
         rule.runOnUiThread { state.value = state.value.copy(recorded = setOf(1), older = setOf(1)) }
         rule.onNodeWithText("Change to the take before").performScrollTo(); shot("booth-before")
-        rule.onNodeWithText("Loudness of this line").performScrollTo(); shot("booth-loud")
+        rule.onNodeWithText("Volume").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("The clip's sound here").performScrollTo(); shot("booth-loud")
+        rule.runOnUiThread { session!!.behind(30, 1) }; rule.waitForIdle()
+        rule.onNodeWithText("30 %").assertExists()
         val made = session!!.noises.add(ShortArray(4_000) { 9_000 })
         state.value = state.value.copy(fresh = made) // a dialog with a text field never comes to rest in Robolectric, PhoneTest opens it
         session!!.name("Evil laugh")
@@ -418,6 +426,87 @@ class ScreensTest {
         assertEquals("Evil laugh", line.text); assertEquals("(Evil laugh)", line.read())
     }
 
+    @Test fun `a part of a clip is blocked out`() {
+        fill(); show()
+        tab("Clips"); rule.onNodeWithText(clip.title).performClick()
+        rule.onNodeWithText("Clip sound").performScrollTo().performClick(); rule.waitForIdle(); shot("editor-sounds")
+        rule.onNodeWithText("Block out a part at 0:00.0").performScrollTo().performClick(); rule.waitForIdle()
+        val cover = model.shelf.clip("penguins")!!.lines.single { it.cover }
+        assertEquals(Triple(0L, 1_500L, 0), Triple(cover.from, cover.to, cover.behind))
+        rule.onNodeWithText("(blocked out)").performScrollTo(); shot("editor-blocked")
+        rule.onNodeWithText("Blocked out").assertExists()
+    }
+
+    @Test fun `a long video is found and a piece of it chosen`() {
+        fill(); show(); tab("Clips"); rule.onNodeWithText("New clip", useUnmergedTree = true).performClick(); rule.waitForIdle()
+        fun state(name: String) = AppModel::class.java.getDeclaredField(name).apply { isAccessible = true }.get(model)
+        val planet = com.l0gic0l.kowalski.clip.Video("https://youtu.be/aaaaaaaaaaa", "A whole evening with the emperor penguins", "Nature channel", null, 5_400.0)
+        // YouTube is not asked in a test, so what it would have answered is made up.
+        @Suppress("UNCHECKED_CAST") (state("searching") as kotlinx.coroutines.flow.MutableStateFlow<Search>).value = Search("nature documentary", videos = listOf(planet, planet.copy(link = "https://youtu.be/bbbbbbbbbbb", title = "Penguins in two minutes", seconds = 120.0)), more = true, asked = 30)
+        shot("add-found")
+        rule.onAllNodesWithText("Long, so it takes a while to fetch").assertCountEquals(1)
+        rule.onNodeWithText("More videos").assertExists()
+        val file = File(app.cacheDir, "long.mp4").apply { writeText("x") }
+        @Suppress("UNCHECKED_CAST") (state("cut") as kotlinx.coroutines.flow.MutableStateFlow<Cutting>).value = Cutting(planet, com.l0gic0l.kowalski.clip.Raw(file))
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Where in the video").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(3_600_000f) }
+        shot("add-trim")
+        rule.onNodeWithText("1:00:00.0 to 1:00:30.0").assertExists()
+        rule.onNodeWithContentDescription("Move the End by +1 seconds").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("1:00:00.0 to 1:00:31.0").assertExists()
+    }
+
+    @Test fun `recordings are back after the app was closed`() {
+        fill()
+        val tone = ShortArray(com.l0gic0l.kowalski.sound.samples(3_500)) { i -> (9_000 * kotlin.math.sin(i * 0.05) * kotlin.math.abs(kotlin.math.sin(i * 0.00009))).toInt().toShort() }
+        app.drafts.save(com.l0gic0l.kowalski.play.Draft("show penguins", clip, System.currentTimeMillis(), 2, mapOf(0 to com.l0gic0l.kowalski.sound.samples(300)), pitches = mapOf(0 to 3), alone = true), mapOf(0 to com.l0gic0l.kowalski.sound.Take(com.l0gic0l.kowalski.sound.samples(300), tone)))
+        play(room(Phase.RECORD))
+        await(5_000) { session!!.booth.value.back }
+        rule.waitForIdle()
+        assertEquals(setOf(0), session!!.booth.value.recorded); assertEquals(mapOf(0 to 3), session!!.booth.value.pitches)
+        rule.onNodeWithText("Line 2 of 2").assertExists(); shot("booth-back")
+        rule.onNodeWithContentDescription("The line before").performClick(); rule.waitForIdle()
+        @Suppress("UNCHECKED_CAST") (Session::class.java.getDeclaredField("drawnClip").apply { isAccessible = true }.get(session) as kotlinx.coroutines.flow.MutableStateFlow<FloatArray>).value = FloatArray(2_800) { i -> if (i in 60..330 || i > 380) 0.5f * kotlin.math.abs(kotlin.math.sin(i * 0.05f) * kotlin.math.cos(i * 0.31f)) else 0.04f }
+        shot("booth-wave")
+        // Leaving at once still keeps what was changed last.
+        session!!.pitch(5, 0); session!!.close()
+        await(5_000) { app.drafts.find("show penguins")?.pitches == mapOf(0 to 5) }
+    }
+
+    @Test fun `recordings of last time can be thrown away`() {
+        fill()
+        app.drafts.save(com.l0gic0l.kowalski.play.Draft("show penguins", clip, System.currentTimeMillis(), 2, mapOf(0 to 0), alone = true), mapOf(0 to com.l0gic0l.kowalski.sound.Take(0, ShortArray(20_000) { 900 })))
+        play(room(Phase.RECORD)); await(5_000) { session!!.booth.value.back }; rule.waitForIdle()
+        rule.onNodeWithText("Start over").performScrollTo().performClick(); rule.waitForIdle()
+        assertTrue(session!!.booth.value.recorded.isEmpty()); assertTrue(app.drafts.all.value.isEmpty())
+    }
+
+    @Test fun `the stage leads back to what was begun, and a held button goes on`() {
+        fill()
+        app.drafts.save(com.l0gic0l.kowalski.play.Draft("show penguins", clip, System.currentTimeMillis(), 6, mapOf(0 to 0, 1 to 0), alone = true), emptyMap())
+        show(); rule.onNodeWithText("Go on recording").assertExists(); shot("stage-draft")
+        rule.onNodeWithContentDescription("Throw these recordings away").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Go on recording").assertDoesNotExist()
+        tab("Clips"); rule.onNodeWithText(clip.title).performClick()
+        rule.onNodeWithText("Finders keepers, my friend.").performScrollTo().performClick(); rule.waitForIdle()
+        fun end() = model.shelf.clip("penguins")!!.lines.first { it.text.startsWith("Finders") }.to
+        val before = end()
+        rule.onNodeWithContentDescription("Ends a tenth later").performScrollTo().performClick(); rule.waitForIdle()
+        assertEquals(before + 100, end())
+        rule.onNodeWithContentDescription("Ends a tenth earlier").performTouchInput { down(center); advanceEventTime(1_500); up() }; rule.waitForIdle()
+        assertTrue("${end()}", end() < before - 200)
+        rule.onNodeWithContentDescription("Undo").performClick(); rule.waitForIdle()
+        assertEquals("a touch and holding are taken back together or one by one", true, end() in setOf(before, before + 100))
+    }
+
+    @Test fun `the original plays first`() {
+        fill(); app.prefs.change { copy(playFirst = true) }
+        val seat = play(room(Phase.RECORD), hosting = true)
+        await(5_000) { session!!.booth.value.original }
+        rule.onNodeWithText("The original. Record whenever you are ready.").assertExists()
+        assertTrue(seat.asked.none { it is Ask.Done })
+    }
+
     @Test fun booth() {
         fill()
         val seat = play(room(Phase.RECORD).copy(until = 190_000))
@@ -427,7 +516,7 @@ class ScreensTest {
         @Suppress("UNCHECKED_CAST") val state = com.l0gic0l.kowalski.play.Session::class.java.getDeclaredField("state").apply { isAccessible = true }.get(session) as kotlinx.coroutines.flow.MutableStateFlow<com.l0gic0l.kowalski.play.Booth>
         state.value = state.value.copy(recorded = setOf(0))
         shot("booth-one")
-        rule.onNodeWithText("Good, record line 2").assertIsDisplayed()
+        rule.onNodeWithText("Good, on to line 2").assertIsDisplayed()
         state.value = state.value.copy(recorded = setOf(0, 3))
         shot("booth-all")
         rule.onNodeWithText("Hand it in").assertIsDisplayed()
@@ -446,7 +535,7 @@ class ScreensTest {
         shot("booth-pitch")
         rule.onNodeWithText("Use this voice for all 2 lines").performScrollTo().performClick()
         assertEquals(mapOf(0 to 4, 3 to 4), session!!.booth.value.pitches)
-        rule.onNodeWithText("Noises, timing and more").performScrollTo().performClick()
+        rule.onNodeWithText("Noises").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Boing").performScrollTo().performClick()
         shot("booth-pads")

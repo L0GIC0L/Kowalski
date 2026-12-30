@@ -53,8 +53,10 @@ import com.l0gic0l.kowalski.play.*
 import com.l0gic0l.kowalski.sound.Effect
 import com.l0gic0l.kowalski.sound.Mixer
 import com.l0gic0l.kowalski.sound.Pad
-import kotlin.math.ceil
 import kotlin.math.abs
+
+/** What can be done about a line besides recording it. */
+private enum class Tool(val label: String) { VOICE("Voice"), VOLUME("Volume"), NOISES("Noises"), TIMING("Timing") }
 
 /** Where the voices are recorded, one line after the other: record it, hear it, go on to the next. */
 @Composable
@@ -85,6 +87,13 @@ fun BoothPage(session: Session, s: Show) {
     // The words of the line stand under the picture until it is recorded, and again after it.
     LaunchedEffect(line?.id, quiet, video) { if (home && quiet && line != null) session.seek(line.from) }
 
+    // With recordings of last time the first line that is missing comes up.
+    LaunchedEffect(b.back) { if (b.back) mine.indexOfFirst { it.id !in b.recorded }.let { if (it >= 0) go(it) } }
+    // Each line is heard once as it was, and then it is up to the player when to record.
+    var heard by rememberSaveable(s.round) { mutableStateOf(emptyList<Int>()) }
+    val up = line != null && video != null && !done && (turn == null || turn.id == seat.me)
+    LaunchedEffect(line?.id, up) { if (up && line != null && session.playsFirst && line.id !in b.recorded && line.id !in heard) { heard = heard + line.id; home = true; session.watch(line) } }
+
     // From where the clip is now, or from its beginning once it is over.
     fun from() = if (place.longValue >= clip.length - 300) 0 else place.longValue
     fun play() { home = false; if (b.doing == Doing.PLAYING) session.stop() else if (b.recorded.isNotEmpty() || b.drops.isNotEmpty() || s.rules.turns) session.listen(from = from()) else session.watch(from = from()) }
@@ -93,7 +102,7 @@ fun BoothPage(session: Session, s: Show) {
     Crew(s, seat.me)
     Halves(Modifier.weight(1f), picture = {
         Picture(session.projector, Modifier.fillMaxWidth()) {
-            if (b.doing == Doing.COUNTING) Count(b.count)
+            if (b.doing == Doing.COUNTING) ComingUp(b.near, Modifier.align(Alignment.TopStart))
             if (b.doing == Doing.RECORDING || b.doing == Doing.NOISE) LiveMark(session, Modifier.align(Alignment.TopStart))
         }
         ReadAlong(clip.parts, { s.said(it) }, { l -> s.player(s.cast[l.id])?.name }, { l -> s.player(s.cast[l.id])?.seat ?: 0 }, { s.cast[it.id] == seat.me }, place, hidden = s.rules.script == ScriptMode.IMPROVISE)
@@ -134,34 +143,50 @@ fun BoothPage(session: Session, s: Show) {
                 }
                 IconButton({ go(at + 1) }, enabled = b.idle && at < mine.lastIndex) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "The next line") }
             }
+            val clipWave by session.clipWave.collectAsStateWithLifecycle()
+            Strip(line, clip.length, clipWave, { session.tape }, place, if (b.idle) { at -> home = false; session.seek(at) } else null)
             Main(session, b, live, has, enabled = video != null, onOriginal = { home = true; session.watch(line) }, onRecord = { record(line) }, onListen = { home = true; session.listen(line) })
-            Text(when { b.doing == Doing.COUNTING -> "Get ready"; b.doing == Doing.RECORDING -> if (line.sound) "Now, let it out" else "Speak now"; b.doing == Doing.NOISE -> "Make your noise"; b.doing == Doing.PLAYING && b.line != null -> "This is how it sounds"; has -> "Not happy? Record it again."; else -> "Tap the microphone to record" }, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (has && line.id in b.older) TextButton({ home = true; session.swap(line) }, enabled = b.idle, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Change to the take before") }
+            @Composable fun hint() = Text(when { b.doing == Doing.COUNTING -> "The clip runs up to your line"; b.doing == Doing.RECORDING -> if (line.sound) "Now, let it out" else "Speak now"; b.doing == Doing.NOISE -> "Make your noise"; b.original && b.line != null -> "The original. Record whenever you are ready."; b.doing == Doing.PLAYING && b.line != null -> "This is how it sounds"; has -> "Not happy? Record it again."; else -> "Tap the microphone to record" }, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // What comes next stays in reach, so the hint is only above it while there is something to wait for.
+            if (!has || !b.idle) hint()
             if (next != null) {
-                if (has) Button({ go(next); record(mine[next]) }, enabled = b.idle, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Icon(Icons.Rounded.Mic, null); Spacer(Modifier.width(8.dp)); Fitting("Good, record line ${next + 1}") }
+                if (has) Button({ go(next) }, enabled = b.idle, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Fitting("Good, on to line ${next + 1}"); Spacer(Modifier.width(8.dp)); Icon(Icons.AutoMirrored.Rounded.ArrowForward, null) }
                 if (b.recorded.isEmpty() && flow > 1) TextButton({ record(null) }, enabled = video != null && b.idle, modifier = Modifier.fillMaxWidth()) { Text("Or ${if (flow == mine.size) "all " else ""}$flow lines in one go") }
             }
-            if (b.recorded.isNotEmpty()) Submit(session, b, mine.size)
+            if (b.recorded.isNotEmpty()) { Submit(session, b, mine.size); Text("Saved on this phone until you hand it in", Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (has && b.idle) hint()
+            if (has && line.id in b.older) TextButton({ home = true; session.swap(line) }, enabled = b.idle, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Change to the take before") }
+            if (b.recorded.size == mine.size && mine.size > 1) OutlinedButton({ home = false; session.listen() }, enabled = b.idle, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Headphones, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Hear all of it") }
         }
+        if (b.back) Panel { Row(verticalAlignment = Alignment.CenterVertically) { Text("Your recordings from last time are back", Modifier.weight(1f)); TextButton({ go(0); session.afresh() }, enabled = b.idle) { Text("Start over") } } }
         if (s.rules.effects == EffectMode.SURPRISE) Text("Some lines get a surprise effect at the premiere.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        var more by rememberSaveable { mutableStateOf(false) }
-        if (s.rules.effects == EffectMode.OWN) {
-            SectionTitle("Voice of this line")
-            Effects(b.effects[line.id] ?: Effect.NONE, !live) { session.effect(it, line.id); home = true; session.taste(line) }
-            Pitch(b.pitches[line.id] ?: 0, !live, { session.pitch(it, line.id) }) { home = true; session.taste(line) }
-            if (mine.size > 1) {
-                val same = mine.all { (b.effects[it.id] ?: Effect.NONE) == (b.effects[line.id] ?: Effect.NONE) && (b.pitches[it.id] ?: 0) == (b.pitches[line.id] ?: 0) }
-                TextButton({ session.spread(line.id) }, enabled = !live && !same, modifier = Modifier.fillMaxWidth()) { Text(if (same) "All of your lines sound like this" else "Use this voice for all ${mine.size} lines") }
+        val tools = Tool.entries.filter { it != Tool.VOICE || s.rules.effects == EffectMode.OWN }
+        var tool by rememberSaveable { mutableStateOf(tools.first()) }
+        ConnectedChoice(tools.map { it.label }, tools.indexOf(tool).coerceAtLeast(0)) { tool = tools[it] }
+        when (tool) {
+            Tool.VOICE -> {
+                Effects(b.effects[line.id] ?: Effect.NONE, !live) { session.effect(it, line.id); home = true; session.taste(line) }
+                Pitch(b.pitches[line.id] ?: 0, !live, { session.pitch(it, line.id) }) { home = true; session.taste(line) }
+                if (mine.size > 1) {
+                    val same = mine.all { (b.effects[it.id] ?: Effect.NONE) == (b.effects[line.id] ?: Effect.NONE) && (b.pitches[it.id] ?: 0) == (b.pitches[line.id] ?: 0) }
+                    TextButton({ session.spread(line.id) }, enabled = !live && !same, modifier = Modifier.fillMaxWidth()) { Text(if (same) "All of your lines sound like this" else "Use this voice for all ${mine.size} lines") }
+                }
             }
-        }
-        Loud(b.louds[line.id] ?: 0, !live, { session.loud(it, line.id) }) { home = true; session.taste(line) }
-        FilledTonalButton({ more = !more }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Icon(if (more) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null); Spacer(Modifier.width(8.dp)); Text(if (more) "Less" else "Noises, timing and more") }
-        if (more) {
-            SectionTitle("Noises")
-            Text("They land where the bar below stands. Move it, or tap them while you listen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Pads(session, b) { allowed(session::noise) }
-            Shift(session, b, live)
-            if (flow > 1) OutlinedButton({ record(null) }, enabled = video != null && b.idle, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("Record ${if (flow == mine.size) "all " else ""}$flow lines in one go") }
+            Tool.VOLUME -> {
+                Loud(b.louds[line.id] ?: 0, !live, { session.loud(it, line.id) }) { home = true; session.taste(line) }
+                val clean by session.clean.collectAsStateWithLifecycle(50)
+                Panel { NoiseSlider(clean, !live) { session.clean(it); home = true; session.taste(line) } }
+                // Heard at once, also before anything is recorded, as this is about the clip.
+                Panel { BehindSlider(b.behind[line.id] ?: line.behind, !live) { session.behind(it, line.id); home = true; if (b.idle || b.doing == Doing.WORKING) session.listen(line) } }
+            }
+            Tool.NOISES -> {
+                Text("They land where the bar below stands. Move it, or tap them while you listen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Pads(session, b) { allowed(session::noise) }
+            }
+            Tool.TIMING -> {
+                Shift(session, b, live)
+                if (flow > 1) OutlinedButton({ record(null) }, enabled = video != null && b.idle, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("Record ${if (flow == mine.size) "all " else ""}$flow lines in one go") }
+            }
         }
         Waiting(session, s, if (turn != null) null else "Go on without the rest")
     })
@@ -186,10 +211,11 @@ private fun Steps(mine: List<Line>, b: Booth, at: Int, onPick: (Int) -> Unit) = 
     }
 }
 
+/** Fills up while the clip runs towards the line, so that nobody has to count. */
 @Composable
-private fun BoxScope.Count(ms: Long) {
-    val n = ceil(ms / 1000f).toInt().coerceAtLeast(1)
-    AnimatedContent(n, transitionSpec = { (scaleIn(tween(180), 1.6f) + fadeIn(tween(120))) togetherWith fadeOut(tween(160)) }, label = "count", modifier = Modifier.align(Alignment.Center)) { Text("$it", color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Black, style = androidx.compose.ui.text.TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 24f))) }
+private fun ComingUp(near: Float, modifier: Modifier) = Row(modifier.padding(12.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+    Text("Your line", color = Color.White, style = MaterialTheme.typography.labelLarge)
+    Canvas(Modifier.size(90.dp, 8.dp)) { val r = CornerRadius(4.dp.toPx()); drawRoundRect(Color.White.copy(alpha = 0.25f), cornerRadius = r); drawRoundRect(Color(0xFFFFC24B), size = Size(size.width * near.coerceIn(0f, 1f), size.height), cornerRadius = r) }
 }
 
 /** Says that the microphone is on, and how loud it is there. */
@@ -269,7 +295,7 @@ private fun Pads(session: Session, b: Booth, onRecord: () -> Unit) {
 /** How loud a line is, in decibels more or less than the others. */
 @Composable
 private fun Loud(now: Int, enabled: Boolean, onPick: (Int) -> Unit, onDone: () -> Unit) = Panel {
-    Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Loudness of this line", style = MaterialTheme.typography.titleSmall); Text("For a whisper or a shout", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Text(if (now == 0) "Even" else "${if (now > 0) "+" else ""}$now dB", fontWeight = FontWeight.Bold) }
+    Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Loudness of this line", style = MaterialTheme.typography.titleSmall); Text("All voices are brought to the same loudness. This is for a whisper or a shout.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Text(if (now == 0) "Even" else "${if (now > 0) "+" else ""}$now dB", fontWeight = FontWeight.Bold) }
     MiddleSlider(now, Session.MOST_LOUD, 2, "Loudness of this line", enabled = enabled, onDone = onDone, onPick = onPick)
 }
 

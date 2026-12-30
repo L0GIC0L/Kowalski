@@ -66,7 +66,15 @@ fun StageScreen(model: AppModel, onClips: () -> Unit, onRequest: (Request) -> Un
             Row(Modifier.padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Face(prefs.face, 0, 32.dp); Text(prefs.name.ifEmpty { "Your name" }, style = MaterialTheme.typography.labelLarge, maxLines = 1) }
         }
     }) { m ->
+        val unfinished by model.unfinished.collectAsStateWithLifecycle(emptyList())
         PageColumns(m, {
+            for (d in unfinished.take(3)) Surface({ model.goOn(d) }, Modifier.fillMaxWidth(), shape = corner(28.dp), color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
+                Row(Modifier.padding(start = 18.dp, top = 12.dp, bottom = 12.dp, end = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Mic, null)
+                    Column(Modifier.weight(1f)) { Text("Go on recording", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("${d.clip.title}: ${d.takes.size} of ${d.of} lines", style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    IconButton({ model.drop(d) }) { Icon(Icons.Rounded.Close, "Throw these recordings away") }
+                }
+            }
             BigCard("Host a show", "Pick a clip. Up to 8 phones join over your Wi-Fi.", Icons.Rounded.TheaterComedy, voiceTint(0)) { model.host(alone = false) }
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {

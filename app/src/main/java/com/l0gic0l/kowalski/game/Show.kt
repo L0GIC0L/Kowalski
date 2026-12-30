@@ -108,7 +108,7 @@ sealed interface Ask {
     @Serializable @SerialName("wish") data class Wish(val clip: Clip?) : Ask
     @Serializable @SerialName("part") data class Part(val footage: String, val part: Float, val trouble: String? = null) : Ask
     @Serializable @SerialName("write") data class Write(val line: Int, val text: String) : Ask
-    @Serializable @SerialName("done") data class Done(val on: Boolean, val timing: Int = 0) : Ask
+    @Serializable @SerialName("done") data class Done(val on: Boolean, val timing: Int = 0, /** How loud the clip is behind the lines of the player, in percent, where they changed it. */ val behind: Map<Int, Int> = emptyMap()) : Ask
     /** What the player does in the booth, and how many lines they have. */
     @Serializable @SerialName("state") data class State(val busy: Busy, val got: Int) : Ask
     /** The dub of [round] is on this phone and can begin. */

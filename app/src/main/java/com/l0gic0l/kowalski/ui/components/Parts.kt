@@ -5,6 +5,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -56,12 +57,13 @@ import coil3.compose.AsyncImage
 import com.l0gic0l.kowalski.game.Player as Person
 import com.l0gic0l.kowalski.play.Projector
 import com.l0gic0l.kowalski.sound.Drop
+import com.l0gic0l.kowalski.sound.Mixer
 import java.io.File
 
 /** "1:05" */
-fun clock(ms: Long): String = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
+fun clock(ms: Long): String = if (ms < 3_600_000) "%d:%02d".format(ms / 60_000, ms / 1000 % 60) else "%d:%02d:%02d".format(ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60)
 /** "1:05.3" */
-fun fineClock(ms: Long): String = "%d:%02d.%d".format(ms / 60_000, ms / 1000 % 60, ms / 100 % 10)
+fun fineClock(ms: Long): String = "${clock(ms)}.${ms / 100 % 10}"
 
 /** The colors of a role or a seat. Neighbors are far apart on the color wheel. */
 @Composable
@@ -292,3 +294,83 @@ fun MiddleSlider(now: Int, most: Int, step: Int, label: String, modifier: Modifi
         track = { SliderDefaults.CenteredTrack(it, enabled = enabled, drawTick = { _, _ -> }) },
     )
 }
+
+/** A slider from nothing to all, in steps of ten percent. [onDone] gets what the finger let go of, and [say] puts it into words. */
+@Composable
+fun PercentSlider(title: String, about: String, now: Int, say: (Int) -> String, enabled: Boolean = true, onDone: (Int) -> Unit) = Column {
+    val state = remember { SliderState(now.toFloat(), steps = 9, trackRange = 0f..100f) }
+    LaunchedEffect(now) { state.value = now.toFloat() }
+    fun at() = (state.value / 10).roundToInt() * 10
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.titleSmall); Text(about, style = MaterialTheme.typography.bodySmall) }
+        Text(say(at()), Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)
+    }
+    Slider(state, { state.value = it }, Modifier.semantics { contentDescription = title }, enabled, onValueChangeFinished = { onDone(at()) }, track = { SliderDefaults.Track(it, enabled = enabled, drawTick = { _, _ -> }) })
+}
+
+/** How loud the clip itself stays while somebody dubs it. */
+@Composable
+fun BehindSlider(now: Int, enabled: Boolean = true, onDone: (Int) -> Unit) = PercentSlider("The clip's sound here", "If the old voice still shines through, turn it down", now, { when (it) { 0 -> "Blocked out"; 100 -> "As it is"; else -> "$it %" } }, enabled, onDone)
+
+/** How much noise is taken out of what the microphone records. */
+@Composable
+fun NoiseSlider(now: Int, enabled: Boolean = true, onDone: (Int) -> Unit) = PercentSlider("Take out background noise", "Fans, streets and hiss, in everything you record. Less sounds more natural.", now, { if (it == 0) "Off" else "$it %" }, enabled, onDone)
+
+/** What a button does that can also be held: [act] once for a touch, and again and again, ever faster, while the finger stays on [touch]. */
+@Composable
+fun rememberHold(touch: MutableInteractionSource, act: () -> Unit): () -> Unit {
+    val now by rememberUpdatedState(act)
+    val held = remember { booleanArrayOf(false) }
+    val pressed by touch.collectIsPressedAsState()
+    LaunchedEffect(pressed) {
+        if (!pressed) return@LaunchedEffect
+        held[0] = false
+        kotlinx.coroutines.delay(400)
+        var wait = 160L
+        while (true) { held[0] = true; now(); kotlinx.coroutines.delay(wait); wait = (wait * 9 / 10).coerceAtLeast(45) }
+    }
+    return remember { { if (held[0]) held[0] = false else now() } }
+}
+
+/** One line from close by: the sound of the clip in grey, and over it what [tape] has of the player. Both are as loud as [Mixer.FINE] ms at a time. */
+@Composable
+fun Strip(line: Line, length: Long, clip: FloatArray, tape: () -> FloatArray, place: LongState, onSeek: ((Long) -> Unit)?) {
+    val s = MaterialTheme.colorScheme
+    val from = (line.from - AROUND).coerceAtLeast(0)
+    val to = (line.to + AROUND).coerceAtMost(length)
+    val seek = rememberUpdatedState(onSeek)
+    Box(Modifier.fillMaxWidth()) {
+        Canvas(Modifier.fillMaxWidth().height(68.dp).clip(corner(16.dp)).background(s.surfaceContainerHighest).then(if (onSeek == null) Modifier else Modifier.pointerSeek(to - from) { seek.value?.invoke(from + it) }).semantics { contentDescription = "The sound of the original and yours" }) {
+            fun x(ms: Long) = size.width * (ms - from) / (to - from).coerceAtLeast(1)
+            // The time of the line itself.
+            drawRect(s.primary.copy(alpha = 0.10f), Offset(x(line.from), 0f), Size(x(line.to) - x(line.from), size.height))
+            val bar = 3.dp.toPx()
+            // The words above have a strip of their own.
+            val top = 16.dp.toPx()
+            val room = size.height - top - 4.dp.toPx()
+            val n = (size.width / bar).toInt()
+            fun draw(of: FloatArray, color: Color, wide: Float) {
+                val a = (from / Mixer.FINE).toInt(); val b = (to / Mixer.FINE).toInt()
+                var most = 0.02f
+                for (i in a until minOf(b, of.size)) most = maxOf(most, of[i])
+                for (k in 0 until n) {
+                    var v = 0f
+                    for (i in a + (b - a) * k / n until maxOf(a + (b - a) * (k + 1) / n, a + (b - a) * k / n + 1)) v = maxOf(v, of.getOrElse(i) { 0f })
+                    val h = v / most * room
+                    if (h > 1.5f) drawRoundRect(color, Offset(k * bar + bar * (1 - wide) / 2, top + (room - h) / 2), Size(bar * wide, h), CornerRadius(bar / 2))
+                }
+            }
+            draw(clip, s.outline.copy(alpha = 0.55f), 0.9f)
+            // Read with the place, so that it is drawn again while the clip runs.
+            val at = x(place.longValue).coerceIn(0f, size.width)
+            draw(tape(), s.primary, 0.5f)
+            drawRoundRect(s.onSurface, Offset(at - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height), CornerRadius(1.dp.toPx()))
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), Arrangement.SpaceBetween) {
+            for ((words, color) in listOf("Original" to s.onSurfaceVariant, "You" to s.primary)) Text(words, style = MaterialTheme.typography.labelSmall, color = color)
+        }
+    }
+}
+
+/** How much is seen on either side of a line, in ms. */
+private const val AROUND = 1_000L

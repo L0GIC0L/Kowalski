@@ -88,7 +88,7 @@ private fun FindPage(model: AppModel, onBack: () -> Unit, onRequest: (com.l0gic0
                 }
             }
             search.trouble?.let { t -> item { TroubleCard(t, "Again", ::go) } }
-            if (search.busy) item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { ContainedLoadingIndicator() } }
+            if (search.busy && search.videos.isEmpty()) item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { ContainedLoadingIndicator() } }
             if (search.videos.isEmpty() && !search.busy) item {
                 Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                     SectionTitle("Good to dub")
@@ -96,6 +96,7 @@ private fun FindPage(model: AppModel, onBack: () -> Unit, onRequest: (com.l0gic0
                 }
             }
             items(search.videos, { it.link }) { v -> VideoRow(v) { keyboard?.hide(); model.open(v) } }
+            if (search.more) item { if (search.busy) LoadingIndicator() else OutlinedButton(model::seekMore, shapes = ButtonDefaults.shapes()) { Text("More videos") } }
         }
     }
 }
@@ -104,7 +105,7 @@ private fun FindPage(model: AppModel, onBack: () -> Unit, onRequest: (com.l0gic0
 private fun VideoRow(v: Video, onClick: () -> Unit) = Surface(onClick, Modifier.widthIn(max = 720.dp).fillMaxWidth(), shape = corner(22.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
     Row(Modifier.padding(8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Box(Modifier.width(140.dp).aspectRatio(16f / 9).clip(corner(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) { AsyncImage(v.picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop); if (v.seconds > 0) LengthMark((v.seconds * 1000).toLong(), Modifier.align(Alignment.BottomEnd)) }
-        Column(Modifier.weight(1f)) { Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis); Text(v.by, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+        Column(Modifier.weight(1f)) { Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis); Text(v.by, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1); if (v.seconds > YouTube.LONG) Text("Long, so it takes a while to fetch", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary) }
     }
 }
 
@@ -144,6 +145,9 @@ fun MakingSteps(making: Making) = Column(Modifier.fillMaxWidth().padding(24.dp),
     }
 }
 
+/** How much of a long video the lower slider shows, in ms. */
+private const val VIEW = 6 * 60_000L
+
 /** Chooses which piece of the video becomes the clip. */
 @Composable
 private fun Trimmer(model: AppModel, raw: com.l0gic0l.kowalski.clip.Raw, length: Long, onDone: (Clip) -> Unit) {
@@ -152,6 +156,7 @@ private fun Trimmer(model: AppModel, raw: com.l0gic0l.kowalski.clip.Raw, length:
     var from by rememberSaveable(raw) { mutableLongStateOf(0L) }
     var to by rememberSaveable(raw) { mutableLongStateOf(length.coerceAtMost(30_000L)) }
     var playing by remember { mutableStateOf(false) }
+    var view by rememberSaveable(raw) { mutableLongStateOf(0L) }
     val place = rememberPlace(projector)
     val most = Clip.LONGEST.coerceAtMost(length)
     fun choose(a: Long, b: Long, first: Boolean) {
@@ -170,9 +175,18 @@ private fun Trimmer(model: AppModel, raw: com.l0gic0l.kowalski.clip.Raw, length:
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FilledIconButton({ playing = !playing }, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play the piece") }
-                Column(Modifier.weight(1f)) { Text("${fineClock(from)} to ${fineClock(to)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("${(to - from) / 1000} of ${length / 1000} seconds", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Column(Modifier.weight(1f)) { Text("${fineClock(from)} to ${fineClock(to)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("${(to - from) / 1000} seconds out of ${clock(length)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            RangeSlider(from.toFloat()..to.toFloat(), { r -> playing = false; val first = r.start.toLong() != from; choose(r.start.toLong(), r.endInclusive.toLong(), first); projector.seek(if (first) from else to) }, valueRange = 0f..length.toFloat().coerceAtLeast(1f))
+            // In a long video a finger could not hit the second it wants, so the piece is found first and trimmed then.
+            val long = length > VIEW * 3 / 2
+            if (long) {
+                Text("Where in the video", style = MaterialTheme.typography.titleSmall)
+                Slider(from.toFloat(), { v -> playing = false; val wide = to - from; from = v.toLong().coerceIn(0, length - wide); to = from + wide; view = (from - VIEW / 6).coerceIn(0, length - VIEW); projector.seek(from) }, Modifier.semantics { contentDescription = "Where in the video" }, valueRange = 0f..length.toFloat())
+                Text("The piece", style = MaterialTheme.typography.titleSmall)
+            }
+            // The arrows can move the piece out of what the slider shows.
+            LaunchedEffect(from, to) { if (long && (from < view || to > view + VIEW)) view = (from - VIEW / 6).coerceIn(0, length - VIEW) }
+            RangeSlider(from.toFloat()..to.toFloat(), { r -> playing = false; val first = r.start.toLong() != from; choose(r.start.toLong(), r.endInclusive.toLong(), first); projector.seek(if (first) from else to) }, valueRange = if (long) minOf(view, from).toFloat()..maxOf(view + VIEW, to).toFloat() else 0f..length.toFloat().coerceAtLeast(1f))
             Nudges("Start", { playing = false; choose(from + it, to, true); projector.seek(from) }) { choose(place.longValue, to, true) }
             Nudges("End", { playing = false; choose(from, to + it, false); projector.seek(to) }) { choose(from, place.longValue, false) }
             Text("Clips of 15 to 60 seconds work best. The most is five minutes.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -186,6 +200,6 @@ private fun Trimmer(model: AppModel, raw: com.l0gic0l.kowalski.clip.Raw, length:
 @Composable
 private fun Nudges(name: String, onMove: (Long) -> Unit, onHere: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-    for ((label, by) in listOf("-1" to -1_000L, "-.1" to -100L, "+.1" to 100L, "+1" to 1_000L)) FilledTonalButton({ onMove(by) }, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 6.dp), modifier = Modifier.width(52.dp).semantics { contentDescription = "Move the $name by $label seconds" }) { Text(label, maxLines = 1) }
+    for ((label, by) in listOf("-1" to -1_000L, "-.1" to -100L, "+.1" to 100L, "+1" to 1_000L)) { val touch = remember { MutableInteractionSource() }; FilledTonalButton(rememberHold(touch) { onMove(by) }, interactionSource = touch, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 6.dp), modifier = Modifier.width(52.dp).semantics { contentDescription = "Move the $name by $label seconds" }) { Text(label, maxLines = 1) } }
     TextButton(onHere, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Here") }
 }

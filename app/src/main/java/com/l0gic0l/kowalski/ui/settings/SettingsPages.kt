@@ -1,5 +1,7 @@
 package com.l0gic0l.kowalski.ui.settings
 
+import androidx.compose.foundation.layout.Box
+import com.l0gic0l.kowalski.ui.components.NoiseSlider
 import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -50,6 +52,8 @@ internal fun settingsPages(p: UiPrefs, model: AppModel, there: Set<Tool> = empty
         SettingPage("recording", "Recording", Icons.Rounded.Mic, 0f, listOf(
             group("In the booth") {
                 pick("Hear the clip while you record", "Sound, headphones, microphone", Icons.Rounded.Headphones, Guide.entries, p.guide, { it.label }, if (p.guide == Guide.ALWAYS) "Without headphones the microphone hears it too" else null) { copy(guide = it) }
+                switch("Play each line first", "Original, before you record, listen, watch", Icons.Rounded.Movie, p.playFirst, said = "You hear the original, then you choose when to record") { copy(playFirst = it) }
+                row("Take out background noise", "Noise cancellation, hiss, fan, microphone, clean") { Box(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) { NoiseSlider(p.clean) { v -> model.app.prefs.change { copy(clean = v) } } } }
                 switch("Try effects at once", "A touch on a voice effect or the pitch plays your line with it", Icons.Rounded.GraphicEq, p.tryEffects) { copy(tryEffects = it) }
                 row("Move every recording", "Bluetooth headphones, late, early, delay, timing") {
                     Column {

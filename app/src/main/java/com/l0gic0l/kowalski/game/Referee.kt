@@ -56,7 +56,7 @@ object Referee {
             }
             is Ask.Part -> if (ask.footage != s.clip?.footage) s else mine { copy(part = ask.part.coerceIn(0f, 1f), trouble = ask.trouble?.take(200)) }
             is Ask.Write -> if (s.phase != Phase.WRITE || s.cast[ask.line] != from) s else s.copy(words = s.words + (ask.line to ask.text.replace('\n', ' ').take(LONGEST_LINE)))
-            is Ask.Done -> if (s.phase != Phase.WRITE && s.phase != Phase.RECORD || s.working.none { it.id == from } || s.rules.turns && s.phase == Phase.RECORD && s.turn?.id != from) s else onward(mine { copy(done = ask.on, timing = if (s.phase == Phase.RECORD) ask.timing.coerceIn(0, 100) else timing) }, now)
+            is Ask.Done -> if (s.phase != Phase.WRITE && s.phase != Phase.RECORD || s.working.none { it.id == from } || s.rules.turns && s.phase == Phase.RECORD && s.turn?.id != from) s else onward(mine { copy(done = ask.on, timing = if (s.phase == Phase.RECORD) ask.timing.coerceIn(0, 100) else timing) }.copy(clip = s.clip?.hushed(ask.behind.filterKeys { s.cast[it] == from })), now)
             is Ask.State -> if (s.phase != Phase.RECORD) s else mine { copy(busy = ask.busy, got = ask.got.coerceIn(0, s.linesOf(from).size)) }
             is Ask.Seated -> if (s.phase < Phase.SCREEN || ask.round != s.round) s else mine { copy(seated = true) }
             is Ask.Vote -> if (s.phase != Phase.VOTE || ask.player == from || s.player(ask.player) == null) s else onward(s.copy(votes = s.votes + (from to ask.player)), now)

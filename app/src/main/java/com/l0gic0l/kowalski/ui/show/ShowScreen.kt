@@ -97,7 +97,7 @@ fun ShowScreen(model: AppModel, session: Session, onNewClip: () -> Unit) {
             }
         }
     }
-    if (leaving) AlertDialog({ leaving = false }, title = { Text(if (seat.hosting) "Close the show?" else "Leave the show?") }, text = { Text(if (seat.hosting) "It ends for everybody." else "What you have recorded in this round is lost.") }, confirmButton = { TextButton({ leaving = false; model.leave() }) { Text(if (seat.hosting) "Close it" else "Leave") } }, dismissButton = { TextButton({ leaving = false }) { Text("Stay") } })
+    if (leaving) AlertDialog({ leaving = false }, title = { Text(if (seat.hosting) "Close the show?" else "Leave the show?") }, text = { Text(if (seat is Desk || seat.hosting && s?.players?.size == 1) "What you have recorded stays on this phone. The stage takes you back to it." else if (seat.hosting) "It ends for everybody. Recordings stay on each phone, for when you play this clip again." else "What you have recorded stays on this phone, for when you play this clip again.") }, confirmButton = { TextButton({ leaving = false; model.leave() }) { Text(if (seat.hosting) "Close it" else "Leave") } }, dismissButton = { TextButton({ leaving = false }) { Text("Stay") } })
 }
 
 /** While the clip of a request is on its way. */

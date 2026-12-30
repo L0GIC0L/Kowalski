@@ -1,5 +1,7 @@
 package com.l0gic0l.kowalski.ui
 
+import kotlinx.coroutines.flow.first
+import com.l0gic0l.kowalski.game.ScriptMode
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -26,6 +28,7 @@ import com.l0gic0l.kowalski.net.Code
 import com.l0gic0l.kowalski.net.Files
 import com.l0gic0l.kowalski.net.Guest
 import com.l0gic0l.kowalski.net.Host
+import com.l0gic0l.kowalski.play.Draft
 import com.l0gic0l.kowalski.play.Session
 import com.l0gic0l.kowalski.data.Pack
 import com.l0gic0l.kowalski.data.idOf
@@ -36,6 +39,7 @@ import com.l0gic0l.kowalski.post.Postbox
 import com.l0gic0l.kowalski.post.Posts
 import com.l0gic0l.kowalski.post.Request
 import java.util.UUID
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.NonCancellable
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -58,7 +62,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** A search on YouTube: what was asked for, and what came. */
-data class Search(val words: String = "", val busy: Boolean = false, val videos: List<Video> = emptyList(), val trouble: String? = null)
+data class Search(val words: String = "", val busy: Boolean = false, val videos: List<Video> = emptyList(), val trouble: String? = null, /** There may be more, and they are on their way when [busy]. */ val more: Boolean = false, val asked: Int = 0)
 
 /** A video on its way to becoming a clip. */
 data class Cutting(val video: Video? = null, val raw: Raw? = null, val part: Float? = null, val making: Making? = null, val trouble: String? = null)
@@ -103,7 +107,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun seek(words: String) {
         seeking?.cancel()
         searching.value = Search(words, busy = true)
-        seeking = attempt("The search", { t -> searching.update { it.copy(busy = false, trouble = t) } }) { val found = app.youtube.search(words); searching.value = Search(words, videos = found, trouble = if (found.isEmpty()) "Nothing found. Try other words." else null) }
+        seeking = attempt("The search", { t -> searching.update { it.copy(busy = false, trouble = t) } }) { val found = app.youtube.search(words); searching.value = Search(words, videos = found, trouble = if (found.isEmpty()) "Nothing found. Try other words." else null, more = found.isNotEmpty(), asked = YouTube.PAGE) }
+    }
+
+    /** The next videos for the same words. */
+    fun seekMore() {
+        val s = searching.value
+        if (s.busy || !s.more) return
+        searching.value = s.copy(busy = true, trouble = null)
+        seeking = attempt("The search", { t -> searching.update { it.copy(busy = false, trouble = t) } }) {
+            val found = app.youtube.search(s.words, s.asked).filter { v -> s.videos.none { it.link == v.link } }
+            searching.value = s.copy(videos = s.videos + found, more = found.isNotEmpty(), asked = s.asked + YouTube.PAGE)
+        }
     }
 
     // Cutting clips
@@ -198,6 +213,22 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             try { app.maker.bring(clip) { m -> say(m.step.label, m.part); busyWith.value = clip.id to m } } finally { busyWith.value = null }
             app.backstage.call("Your clip is ready", clip.title)
         }
+    }
+
+    private val hearing = kotlinx.coroutines.sync.Mutex()
+    private var under: Clip? = null
+
+    /** What will be heard behind the voices of a dub of [clip], as a file. It is the same file each time. */
+    suspend fun behind(clip: Clip): File = hearing.withLock {
+        // The long part is only done again when something about it has changed, and not for every step of a slider.
+        val of = clip.copy(title = "", roles = emptyList(), lines = clip.lines.filter { !it.cover }.map { it.copy(id = 0, behind = 100, text = "", role = minOf(it.role, 0), sound = false) })
+        val ground = File(app.cacheDir, "behind-ground.wav")
+        val to = File(app.cacheDir, "behind.wav")
+        kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
+            if (under != of || !ground.exists()) { under = null; com.l0gic0l.kowalski.sound.Decoder.ground(clip, shelf.video(clip), shelf.bed(clip).takeIf { clip.original == Original.REMOVE && it.exists() }, ground); under = of }
+            com.l0gic0l.kowalski.sound.Mixer.mix(ground, emptyList(), to, behind = com.l0gic0l.kowalski.sound.Mixer.behind(clip))
+        }
+        to
     }
 
     fun hasBed(clip: Clip): Boolean = shelf.bed(clip).exists()
@@ -343,18 +374,20 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         leave()
         val p = prefs.value
         val at = box()
-        val desk = Desk(r, roles, p.name.ifEmpty { "Me" }, p.face, posts, at) { take, timing ->
+        val going = Draft("request ${r.id} ${roles.sorted()}", r.clip, 0, 0, request = r.id, roles = roles)
+        val desk = Desk(r, roles, p.name.ifEmpty { "Me" }, p.face, posts, at) { take, done ->
             attempt("Keeping the recording") {
                 // Several people can record on one phone, each their own voices.
-                val a = Answer(r.id, idOf(app.prefs.key + r.id + roles.sorted()), p.name.ifEmpty { "Somebody" }, p.face, roles, System.currentTimeMillis(), timing)
+                val a = Answer(r.id, idOf(app.prefs.key + r.id + roles.sorted()), p.name.ifEmpty { "Somebody" }, p.face, roles, System.currentTimeMillis(), done.timing, done.behind)
                 val now = withContext(Dispatchers.IO) { posts.answer(r.id, a, take) }
-                leave()
+                app.drafts.delete(going.key)
+                leave(done = true)
                 // It is put together wherever the last voice comes in, whoever sent the request out.
                 if (now.open.isEmpty()) combine(now) else tell("${now.open.size} ${if (now.open.size == 1) "voice is" else "voices are"} still open")
                 if (!r.mine && r.address != null) now.answers.firstOrNull { it.who == a.who }?.let { handIn(now, it) }
             }
         }
-        enter(Session(app, desk, shelf, app.maker, app.studio, app.prefs, at), "Recording for ${r.from}")
+        enter(Session(app, desk, shelf, app.maker, app.studio, app.prefs, at, app.drafts, going), "Recording for ${r.from}")
     }
 
     /** With the last recording there, the dub is put together by itself. */
@@ -424,8 +457,22 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
         }
         if (clip != null) host.ask(pick(clip))
-        enter(Session(app, host, shelf, app.maker, app.studio, app.prefs, box), "Your show is open")
+        enter(Session(app, host, shelf, app.maker, app.studio, app.prefs, box, app.drafts), "Your show is open")
     }
+
+    /** What can be gone on with from the stage: requests, and dubs of one person alone. */
+    val unfinished: Flow<List<Draft>> = kotlinx.coroutines.flow.combine(app.drafts.all, shelf.clips, app.posts.all) { all, clips, requests -> all.filter { d -> if (d.request != null) requests.any { it.id == d.request } else d.alone && clips.any { it.id == d.clip.id } } }
+
+    /** Back into the booth, where the recordings of [d] are waiting. */
+    fun goOn(d: Draft) {
+        d.request?.let { id -> return posts.request(id)?.let { record(it, d.roles) } ?: tell("The request is gone.") }
+        // The words are in the script already, and one who was interrupted has no clock running.
+        host(alone = true, d.clip)
+        val seat = playing.value?.seat ?: return
+        seat.ask(Ask.Set(d.rules.copy(script = if (d.rules.script == ScriptMode.REWRITE) ScriptMode.CAPTIONS else d.rules.script, minutes = 0, turns = false)))
+        viewModelScope.launch { seat.show.filterNotNull().first { com.l0gic0l.kowalski.game.Referee.canStart(it) || it.phase != Phase.LOBBY }; if (playing.value?.seat === seat && seat.show.value?.phase == Phase.LOBBY) seat.ask(Ask.Start(System.nanoTime(), seat.now())) }
+    }
+    fun drop(d: Draft) = app.drafts.delete(d.key)
 
     private fun pick(clip: Clip) = Ask.Pick(clip, clip.original == Original.REMOVE && hasBed(clip))
     /** The host plays [clip] next. A guest suggests it. */
@@ -455,17 +502,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val p = prefs.value
         val guest = Guest(address, port, p.name.ifEmpty { "Private" }, p.face, app.prefs.key, { app.finder.socket(address) })
         guest.open()
-        enter(Session(app, guest, shelf, app.maker, app.studio, app.prefs, box()), "You are in a show")
+        enter(Session(app, guest, shelf, app.maker, app.studio, app.prefs, box(), app.drafts), "You are in a show")
     }
 
     /** False when [text] is no code of a room. */
     fun join(text: String): Boolean { val (address, port) = Code.read(text) ?: return false; join(address, port); return true }
 
-    fun leave() {
+    /** Out of the show. Recordings stay for the next time, unless they are [done] with. */
+    fun leave(done: Boolean = false) {
         telling?.cancel()
         roomCode.value = null
         apart.value = false
-        playing.value?.let { it.close(); app.finder.hush() }
+        playing.value?.let { it.close(done); app.finder.hush() }
         playing.value = null
         showWork?.let(app.backstage::end)
         showWork = null
