@@ -427,7 +427,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Shows [session], and keeps its connections while another app is in front. */
     private fun enter(session: Session, label: String) { showWork = app.backstage.begin(label); playing.value = session }
 
-    private fun box() = File(app.cacheDir, "show").apply { deleteRecursively(); mkdirs() }
+    /** An empty folder for the files of one show. That of the show before goes later, as its dub may still be on the way to the shelf. */
+    private fun box(): File {
+        val now = System.currentTimeMillis()
+        app.cacheDir.listFiles { f -> f.name.startsWith("show") && f.lastModified() < now - 10 * 60_000 }?.forEach { it.deleteRecursively() }
+        return File(app.cacheDir, "show-$now-${System.nanoTime()}").apply { mkdirs() }
+    }
 
     /** Opens a show of this phone's own. [alone], nobody else can come in. */
     fun host(alone: Boolean, clip: Clip? = null) {

@@ -264,8 +264,7 @@ class Session(
                 show.clip?.let { clip -> scope.launch { pictures.filterNotNull().first(); try { ground(clip); drawnClip.value = withContext(Dispatchers.IO) { if (plain.exists()) Mixer.fine(plain) else FloatArray(0) } } catch (e: IOException) { Journal.note("Session", "No background yet: $e") } } }
             }
             Phase.MIX -> { stop(); if (seat.hosting) mix(show) }
-            // Now it is in the dub, and there is nothing left to lose.
-            Phase.SCREEN -> { forget(); if (!seat.hosting) collect(show) }
+            Phase.SCREEN -> if (!seat.hosting) collect(show)
             Phase.VOTE, Phase.RESULTS -> if (finished.value == null) collect(show)
         }
     }
@@ -301,7 +300,7 @@ class Session(
         keeping.withLock { try { withContext(Dispatchers.IO + NonCancellable) { drafts.save(draft, new) }; kept = now } catch (e: IOException) { Journal.note("Session", "Not kept: $e") } }
     }
 
-    private fun forget() { val clip = seat.show.value?.clip ?: return; drafts?.delete(keyOf(clip)) }
+    private fun forget(clip: Clip) { drafts?.delete(keyOf(clip)) }
 
     /** Takes in what was recorded for the same lines before, and not handed in. */
     private fun bringBack(show: Show) {
@@ -322,7 +321,7 @@ class Session(
     }
 
     /** Throws all recordings of this round away. */
-    fun afresh() { stop(); forget(); clear(); show() }
+    fun afresh() { stop(); seat.show.value?.clip?.let(::forget); clear(); show() }
 
     /** Puts the clip on the screen, with its own sound. */
     private fun show() { pictures.value?.let { projector.load(it) } }
@@ -665,6 +664,7 @@ class Session(
     /** Makes one file of the pictures and the [sound] for the shelf, while the premiere begins. It is finished even if the player leaves. */
     private fun keep(show: Show, video: File, sound: File) {
         val clip = show.clip ?: return
+        val used = drafts?.find(keyOf(clip))?.at
         scope.launch(NonCancellable) {
             val file = File(box, "shelf-${show.round}.mp4")
             val poster = File(box, "poster-${show.round}.jpg")
@@ -673,6 +673,8 @@ class Session(
                 val dub = Dub("${clip.footage}-${System.currentTimeMillis()}", clip.title, show.players.filter { it.id in show.cast.values }.map { "${it.face} ${it.name}" }, System.currentTimeMillis(), clip.length, captionsOf(show))
                 runCatching { studio.poster(file, clip.length, poster) }
                 withContext(Dispatchers.IO) { shelf.add(dub, file, poster) }
+                // Only now is there nothing left to lose. The next round may have recorded something for the same clip already.
+                if (drafts?.find(keyOf(clip))?.at == used) forget(clip)
                 if (seat.show.value?.round == show.round) shelved.value = dub
             } catch (e: IOException) {
                 Journal.note("Session", "The dub did not get onto the shelf: $e")

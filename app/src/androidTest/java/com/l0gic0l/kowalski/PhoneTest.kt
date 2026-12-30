@@ -261,7 +261,9 @@ class PhoneTest {
             assertEquals(setOf(0, 1), withTimeout(10_000) { s.booth.first { it.back } }.recorded)
             s.submit()
             withTimeout(120_000) { s.seat.show.first { it!!.phase >= Phase.SCREEN || it.trouble != null } }.let { assertNull(it!!.trouble) }
-            withTimeout(10_000) { again.all.first { it.isEmpty() } }
+            // They go once the dub is on the shelf, and not before.
+            withTimeout(30_000) { s.saved.first { it != null } }
+            assertTrue(again.all.value.isEmpty())
         }
     }
 
