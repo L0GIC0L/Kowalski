@@ -20,6 +20,7 @@ Android 8.0 or later. Most phones take the `arm64-v8a` APK.
 3. **Booth.** One line after the other: the original plays, then you record when you are ready, hear yourself, and go on. The words light up to read along, and your voice is drawn over the original's, to see whether it sits right. Pitch, loudness, effects and noises are there if you want them, also noises that you record yourself, and a touch plays your line with them. A line that you recorded again can go back to the take before. Background noise is taken out of recordings, as much as you like, and all voices are brought to the same loudness. If the old voice still shines through, turn the clip down behind a line. Every recording is kept on the phone until the dub is done, so you can leave and go on later. A row at the top shows live who records, how far everybody is, and who is done.
 4. **Premiere.** With the last voice the host's phone mixes the dub. It starts by itself on all phones at the same moment, and cheers fly over it.
 5. **Votes and points.** Then the next clip, or the same one with new roles. The dub stays on every phone, to share or save, with its words on the video if you like.
+6. **Curtain call.** After two rounds or more the host can end the evening: a podium for everybody, who took which honor most often, and all the clips you played. Then play on, or begin a new evening with the points at nothing.
 
 A phone that loses the connection comes back to where the show is. When the time is up, recordings are handed in by themselves, and the host can always go on without somebody.
 
@@ -74,6 +75,10 @@ without it these buttons are not there and the game is the same.
 - Finished dubs are exported to Movies/Kowalski, or to a folder of your choice. That folder also gets a backup of your clips after every change: links, lines and timing. The videos are fetched from YouTube again when they are needed; only those from your phone are in the backup themselves.
 - What is said between the phones is not encrypted. Play on networks you trust.
 - Download and share only what you may.
+
+## What comes next
+
+See [ROADMAP.md](ROADMAP.md).
 
 ## Building
 

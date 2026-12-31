@@ -32,6 +32,7 @@ import com.l0gic0l.kowalski.data.Dub
 import com.l0gic0l.kowalski.data.Line
 import com.l0gic0l.kowalski.data.ThemeMode
 import com.l0gic0l.kowalski.data.UiPrefs
+import com.l0gic0l.kowalski.game.Act
 import com.l0gic0l.kowalski.game.Ask
 import com.l0gic0l.kowalski.game.Phase
 import com.l0gic0l.kowalski.game.Player
@@ -649,6 +650,20 @@ class ScreensTest {
         seat.show.value = room(Phase.RESULTS).copy(players = people.mapIndexed { i, p -> p.copy(points = 340 - i * 70, gained = 140 - i * 20, timing = 90 - i) }, votes = mapOf("p0" to "p2", "p1" to "p2"), cheers = mapOf("p0" to 7))
         shot("results")
         rule.onNodeWithText("\uD83C\uDFC6 Best performance").assertExists()
+    }
+
+    @Test fun `the evening ends with a podium`() {
+        fill()
+        val bill = listOf(Act("Penguins argue over a pebble", mapOf("p0" to 140), mapOf("\uD83C\uDFC6 Best performance" to "p2")), Act("Weatherman loses his umbrella", mapOf("p2" to 90), mapOf("\uD83C\uDFC6 Best performance" to "p2")))
+        val seat = play(room(Phase.RESULTS).copy(bill = bill, players = people.mapIndexed { i, p -> p.copy(points = 340 - i * 70, gained = 140 - i * 20) }), hosting = true)
+        rule.onNodeWithText("End the evening").performScrollTo().performClick()
+        assertEquals(Ask.Curtain(true), seat.asked.last())
+        seat.show.value = seat.show.value!!.copy(curtain = true)
+        rule.mainClock.advanceTimeBy(6_000)
+        shot("ceremony")
+        rule.onNodeWithText("Weatherman loses his umbrella").assertExists()
+        rule.onNodeWithText("New evening").performScrollTo().performClick()
+        assertEquals(Ask.Fresh, seat.asked.last())
     }
 
     @Test fun `mixing goes wrong, and the show ends`() {

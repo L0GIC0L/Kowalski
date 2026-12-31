@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.Arrangement
 import android.os.Build
 import com.l0gic0l.kowalski.game.*
 import com.l0gic0l.kowalski.play.*
+import kotlinx.coroutines.delay
 import kotlin.random.Random
 
 /** The host puts the voices together. */
@@ -60,6 +61,7 @@ fun MixPage(session: Session, s: Show) {
 }
 
 private val CHEERS = listOf("\uD83D\uDE02", "\uD83D\uDC4F", "\uD83D\uDD25", "\u2764\uFE0F", "\uD83D\uDE31", "\uD83C\uDF45")
+private val PARTY = listOf("\uD83C\uDF89", "\uD83C\uDF1F", "\uD83C\uDF8A", "\uD83C\uDF39")
 private class Flying(val emoji: String, val x: Float, val id: Long)
 
 /** The finished dub on all phones at once, and after it the votes and the points. */
@@ -73,6 +75,8 @@ fun PremierePage(model: AppModel, session: Session, s: Show) {
     val flying = remember { mutableStateListOf<Flying>() }
     fun fly(e: String) { if (flying.size < 40) flying += Flying(e, Random.nextFloat() * 0.8f + 0.1f, System.nanoTime() + Random.nextInt(1000)) }
     LaunchedEffect(seat) { seat.cheers.collect(::fly) }
+    val festive = decorativeMotion()
+    LaunchedEffect(s.curtain) { if (s.curtain && festive) repeat(30) { fly(PARTY[it % PARTY.size]); delay(110) } }
     Halves(picture = {
         Picture(session.projector, Modifier.fillMaxWidth()) {
             if (dub == null) ContainedLoadingIndicator(Modifier.size(80.dp))
@@ -106,7 +110,7 @@ fun PremierePage(model: AppModel, session: Session, s: Show) {
                 if (seat.hosting) OutlinedButton({ session.screen(false); seat.ask(Ask.Next(seat.now())) }, enabled = s.cue != null, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text(if (s.present.size >= 3 && s.cast.values.toSet().size >= 2) "On to the votes" else "On to the results") }
             }
             Phase.VOTE -> Votes(session, s)
-            else -> Results(model, session, s)
+            else -> if (s.curtain) Ceremony(model, session, s) else Results(model, session, s)
         }
     })
 }
@@ -137,6 +141,7 @@ private fun Results(model: AppModel, session: Session, s: Show) {
     if (session.seat.hosting) {
         Button({ session.seat.ask(Ask.Lobby) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Next clip") }
         OutlinedButton({ session.seat.ask(Ask.Again(Random.nextLong(), session.seat.now())) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text(if (s.players.size > 1) "Same clip, new roles" else "Same clip again") }
+        if (Referee.canEnd(s)) OutlinedButton({ session.seat.ask(Ask.Curtain(true)) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.EmojiEvents, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("End the evening") }
     } else Text("The host opens the next round.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (s.players.size > 1) {
         Stack(s.players.sortedByDescending { it.points }) { p, shape ->

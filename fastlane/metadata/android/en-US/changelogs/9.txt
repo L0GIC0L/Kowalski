@@ -1,0 +1,6 @@
+- End the evening properly: after two rounds or more the host can call the curtain, and everybody sees a podium, who took which honor most often, and all the clips you played
+- Share the evening as a message
+- Begin a new evening with the same people and no points
+- Whoever leaves between two rounds and comes back has their points again
+
+Works with 3.0 to 3.4. Phones with an older version stay at the results of the last round.

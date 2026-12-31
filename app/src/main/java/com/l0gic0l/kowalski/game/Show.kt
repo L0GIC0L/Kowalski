@@ -46,6 +46,10 @@ data class Player(
     val points: Int = 0, val gained: Int = 0, val timing: Int = 0,
 ) { val ready: Boolean get() = part >= 1f }
 
+/** A round that was played: what it was, who [gained] how much, and who got which of the [honors], all by player. */
+@Serializable
+data class Act(val title: String, val gained: Map<String, Int> = emptyMap(), val honors: Map<String, String> = emptyMap())
+
 /** Playing the dub on all phones at once: at the host's time [at], in ms, it is at [from]. */
 @Serializable
 data class Cue(val at: Long, val from: Long, val on: Boolean)
@@ -82,6 +86,10 @@ data class Show(
     val trouble: String? = null,
     /** What everybody pretends is going on in the clip. */
     val scene: String? = null,
+    /** The rounds that were played so far, for the end of the evening. */
+    val bill: List<Act> = emptyList(),
+    /** The evening is over and everybody sees who won it. Phones with an older version stay at the results of the last round. */
+    val curtain: Boolean = false,
 ) {
     fun player(id: String?): Player? = players.firstOrNull { it.id == id }
     val present: List<Player> get() = players.filter { it.here }
@@ -100,6 +108,8 @@ data class Show(
         /** Each is sent to everybody with every change, so there are only a few. */
         const val MOST_WISHES = 4
         const val LONGEST_SCENE = 200
+        /** Beyond this the oldest rounds are no longer on the bill. Their points stay. */
+        const val MOST_ACTS = 40
     }
 }
 
@@ -133,5 +143,9 @@ sealed interface Ask {
     @Serializable @SerialName("play") data class Play(val cue: Cue?) : Lead
     @Serializable @SerialName("kick") data class Kick(val player: String) : Lead
     @Serializable @SerialName("lock") data class Lock(val on: Boolean) : Lead
+    /** Ends the evening with the winners of all rounds, or takes that back. */
+    @Serializable @SerialName("curtain") data class Curtain(val on: Boolean) : Lead
+    /** A new evening with the same people: everybody begins at nothing. */
+    @Serializable @SerialName("fresh") data object Fresh : Lead
     @Serializable @SerialName("lobby") data object Lobby : Lead
 }

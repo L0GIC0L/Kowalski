@@ -254,6 +254,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         app.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 
+    /** Sends plain words to another app. */
+    fun shareWords(words: String) { runCatching { app.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { tell("No app can take this") } }
+
     /** Hands on a preset: the script and which piece of which video it is for, without the video. */
     fun sharePreset(clip: Clip) = attempt("Sharing") {
         if (clip.link == null) throw Trouble("Only clips from YouTube can be shared as presets.")
