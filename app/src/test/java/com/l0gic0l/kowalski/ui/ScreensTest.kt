@@ -393,7 +393,8 @@ class ScreensTest {
         rule.onNodeWithText("My mother knits submarines.").performScrollTo().performClick()
         await(5_000) { rule.mainClock.advanceTimeBy(100); synchronized(seat.asked) { Ask.Write(0, "My mother knits submarines.") in seat.asked } }
         shot("write-ideas")
-        rule.onNodeWithText("Other ideas").assertExists()
+        // The ideas are there a moment before the model is done.
+        await(5_000) { rule.onAllNodesWithText("Other ideas").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun `ideas while improvising`() {
@@ -422,6 +423,7 @@ class ScreensTest {
         rule.onNodeWithText("The pebble is a job interview.").performClick()
         assertEquals(Ask.Scene("The pebble is a job interview."), seat.asked.last())
         writer.refuse = "Tritomite ran out of memory"
+        await(5_000) { rule.onAllNodesWithText("Other ideas").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Other ideas").performScrollTo().performClick()
         await(5_000) { rule.onAllNodesWithText("Tritomite ran out of memory").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("The pebble is a job interview.").assertExists()
