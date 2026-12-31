@@ -61,8 +61,9 @@ object Referee {
             is Ask.Seated -> if (s.phase < Phase.SCREEN || ask.round != s.round) s else mine { copy(seated = true) }
             is Ask.Vote -> if (s.phase != Phase.VOTE || ask.player == from || s.player(ask.player) == null) s else onward(s.copy(votes = s.votes + (from to ask.player)), now)
             is Ask.Cheer -> if (s.phase != Phase.SCREEN || ask.player == null || ask.player == me.id || s.player(ask.player) == null) s else s.copy(cheers = s.cheers + (ask.player to (s.cheers[ask.player] ?: 0) + 1))
-            is Ask.Pick -> if (s.phase != Phase.LOBBY) s else s.copy(clip = ask.clip?.tidy(), bed = ask.bed, wishes = s.wishes.filterValues { it.footage != ask.clip?.footage }, claims = if (ask.clip?.id == s.clip?.id) s.claims.filterKeys { it in ask.clip?.roles.orEmpty().indices } else emptyMap(), players = if (ask.clip?.footage == s.clip?.footage) s.players else s.players.map { it.copy(part = 0f, trouble = null) })
+            is Ask.Pick -> if (s.phase != Phase.LOBBY) s else s.copy(clip = ask.clip?.tidy(), scene = s.scene.takeIf { ask.clip?.id == s.clip?.id }, bed = ask.bed, wishes = s.wishes.filterValues { it.footage != ask.clip?.footage }, claims = if (ask.clip?.id == s.clip?.id) s.claims.filterKeys { it in ask.clip?.roles.orEmpty().indices } else emptyMap(), players = if (ask.clip?.footage == s.clip?.footage) s.players else s.players.map { it.copy(part = 0f, trouble = null) })
             is Ask.Set -> if (s.phase != Phase.LOBBY) s else s.copy(rules = ask.rules.copy(minutes = ask.rules.minutes.coerceIn(0, 15)))
+            is Ask.Scene -> if (s.phase != Phase.LOBBY || s.clip == null) s else s.copy(scene = ask.text?.replace('\n', ' ')?.trim()?.take(Show.LONGEST_SCENE)?.ifEmpty { null })
             is Ask.Start -> start(s, ask.seed, now, ask.without)
             is Ask.Again -> if (s.phase != Phase.RESULTS) s else start(change(s, from, Ask.Lobby, now), ask.seed, now, true)
             is Ask.Next -> when (s.phase) {

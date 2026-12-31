@@ -75,6 +75,7 @@ fun LobbyPage(model: AppModel, session: Session, s: Show, onNewClip: () -> Unit)
             if (seat.hosting && code != null && s.players.size == 1 && vpn) TroubleCard("A VPN is on. If the others cannot join, turn it off on this phone.")
             if (unreachable) TroubleCard("Nobody can join yet: this phone is in no Wi-Fi. Connect to one, or open a hotspot and let the others join that.")
             ClipChoice(model, session, s) { if (clips.isEmpty()) onNewClip() else choosing = true }
+            SceneCard(model.muse, seat, s)
             if (seat.hosting) Wishes(model, session, s) { }
             if (s.clip != null && s.rules.casting == Casting.ROLES && s.players.size > 1) Roles(session, s)
         }, {

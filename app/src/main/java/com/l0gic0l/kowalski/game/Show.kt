@@ -80,6 +80,8 @@ data class Show(
     val wishes: Map<String, Clip> = emptyMap(),
     /** What went wrong on the host's side. */
     val trouble: String? = null,
+    /** What everybody pretends is going on in the clip. */
+    val scene: String? = null,
 ) {
     fun player(id: String?): Player? = players.firstOrNull { it.id == id }
     val present: List<Player> get() = players.filter { it.here }
@@ -97,6 +99,7 @@ data class Show(
         const val MOST_PLAYERS = 8
         /** Each is sent to everybody with every change, so there are only a few. */
         const val MOST_WISHES = 4
+        const val LONGEST_SCENE = 200
     }
 }
 
@@ -119,6 +122,8 @@ sealed interface Ask {
     sealed interface Lead : Ask
     @Serializable @SerialName("pick") data class Pick(val clip: Clip?, val bed: Boolean) : Lead
     @Serializable @SerialName("rules") data class Set(val rules: Rules) : Lead
+    /** What everybody pretends is going on in the clip; null for what it shows. */
+    @Serializable @SerialName("scene") data class Scene(val text: String?) : Lead
     @Serializable @SerialName("start") data class Start(val seed: Long, val now: Long, /** Whoever has no clip yet only watches. */ val without: Boolean = false) : Lead
     /** The same clip once more, with new roles. */
     @Serializable @SerialName("again") data class Again(val seed: Long, val now: Long) : Lead

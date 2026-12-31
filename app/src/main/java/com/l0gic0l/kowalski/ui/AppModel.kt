@@ -72,6 +72,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     val prefs = app.prefs.state
     val shelf = app.shelf
     val kit = app.kit
+    val muse = app.muse
 
     private val messages = Channel<String>(Channel.BUFFERED)
     /** Short words for the bottom of the screen. */
@@ -234,6 +235,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun hasBed(clip: Clip): Boolean = shelf.bed(clip).exists()
     /** Opens Tritomite, or the page to get it from. */
     fun openTritomite() { runCatching { app.startActivity(kit.opening()) }.onFailure { tell("No app can open Tritomite's page") } }
+
+    /** The same with the model that writes on offer. */
+    fun openWriter() { runCatching { app.startActivity(muse.opening()) }.onFailure { tell("No app can open Tritomite's page") } }
 
     val canMute: Boolean get() = Tool.VOICES in kit.there.value
 

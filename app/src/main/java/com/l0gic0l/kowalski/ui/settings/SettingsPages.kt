@@ -31,7 +31,7 @@ internal class SettingGroup(val title: String?, val rows: List<SettingRow>)
 internal class SettingPage(val id: String, val title: String, val icon: ImageVector, val turn: Float, val groups: List<SettingGroup>)
 
 /** What rows ask of the screen they are on. */
-internal class SettingsActions(val folder: () -> Unit = {}, val restore: () -> Unit = {}, val openKit: () -> Unit = {}, val reset: () -> Unit = {}, val browse: (String) -> Unit = {})
+internal class SettingsActions(val folder: () -> Unit = {}, val restore: () -> Unit = {}, val openKit: () -> Unit = {}, /** Whether the model that has ideas is there. */ val writes: Boolean = false, val openWriter: () -> Unit = {}, val reset: () -> Unit = {}, val browse: (String) -> Unit = {})
 
 private class Rows(private val change: (UiPrefs.() -> UiPrefs) -> Unit) {
     val list = mutableListOf<SettingRow>()
@@ -43,6 +43,8 @@ private class Rows(private val change: (UiPrefs.() -> UiPrefs) -> Unit) {
         row(title, about.orEmpty() + " " + options.joinToString(" ", transform = label)) { ChoiceRow(title, said, icon, options.map(label), options.indexOf(now)) { i -> change { set(options[i]) } } }
     fun action(title: String, about: String?, icon: ImageVector, onClick: () -> Unit) = row(title, about.orEmpty()) { ActionRow(title, about, icon, onClick) }
 }
+
+private const val IDEAS = "Thinks of scenes and silly lines for your shows"
 
 /** Everything that can be set, by page. [there] is what the phone has of the auto kit, and [home] the name of the folder for copies. */
 internal fun settingsPages(p: UiPrefs, model: AppModel, there: Set<Tool> = emptySet(), home: String? = null, act: SettingsActions = SettingsActions()): List<SettingPage> {
@@ -74,7 +76,9 @@ internal fun settingsPages(p: UiPrefs, model: AppModel, there: Set<Tool> = empty
         SettingPage("kit", "Auto kit", Icons.Rounded.AutoAwesome, 85f, listOf(group(null) {
             if (there.size < Tool.entries.size) row("Get the auto kit", "Download voice removal, captions, speakers, sounds") { KitCard(model) }
             for (t in Tool.entries.filter { it in there }) row(t.label, t.about) { RowFrame(t.label, t.about, Icons.Rounded.CheckCircle, active = true) }
-            if (there.isNotEmpty()) action("Open Tritomite", "It keeps the auto kit, and can delete it", Icons.Rounded.Widgets, act.openKit)
+            if (act.writes) row("Idea writer", IDEAS) { RowFrame("Idea writer", IDEAS, Icons.Rounded.CheckCircle, active = true) }
+            else action("Get the idea writer", "$IDEAS. A language model of 2.6 GB or more, kept in Tritomite.", Icons.Rounded.TheaterComedy, act.openWriter)
+            if (there.isNotEmpty() || act.writes) action("Open Tritomite", "It keeps the auto kit, and can delete it", Icons.Rounded.Widgets, act.openKit)
         })),
         SettingPage("dubs", "Finished dubs", Icons.Rounded.Movie, 130f, listOf(group(null) {
             switch("Export finished dubs", "Gallery, Movies, folder", Icons.Rounded.SaveAlt, p.export, said = if (home != null) "Each one goes to $home" else if (Build.VERSION.SDK_INT >= 29) "Each one goes to Movies/Kowalski" else "Choose a folder for them below") { copy(export = it) }

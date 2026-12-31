@@ -55,6 +55,20 @@ class RefereeTest {
         }
     }
 
+    @Test fun theHostSetsTheScene() {
+        val s = room(2).allReady()
+        assertNull("only the host", s.ask("p1", Ask.Scene("Two dentists")).scene)
+        assertNull("not without a clip", room(1).ask("p0", Ask.Scene("Two dentists")).scene)
+        val set = s.ask("p0", Ask.Scene(" Two dentists\nrob a bakery "))
+        assertEquals("Two dentists rob a bakery", set.scene)
+        assertNull(set.ask("p0", Ask.Scene(null)).scene); assertNull(set.ask("p0", Ask.Scene(" ")).scene)
+        assertEquals("the same clip with other words", set.scene, set.ask("p0", Ask.Pick(clip.copy(title = "x"), true)).scene)
+        assertNull("another clip", set.ask("p0", Ask.Pick(clip.copy(id = "d"), true)).scene)
+        val on = set.ask("p0", Ask.Start(1, 0))
+        assertEquals(set.scene, on.scene); assertEquals("too late", on.scene, on.ask("p0", Ask.Scene(null)).scene)
+        assertEquals("the next round of the same clip", set.scene, on.ask("p0", Ask.Lobby).scene)
+    }
+
     @Test fun claimsAreKept() {
         val cast = Referee.cast(clip, listOf("a", "b"), mapOf(1 to "b", 2 to "b"), Casting.ROLES, Random(1))
         assertTrue(clip.lines.all { cast[it.id] == if (it.role == 0) "a" else "b" })

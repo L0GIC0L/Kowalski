@@ -55,6 +55,16 @@ The **auto kit** (220 MB, fetched once when you want it) does the automatic part
 [Tritomite](https://github.com/L0GIC0L/Tritomite), an app that keeps such models once for all apps with its signature:
 it removes voices, writes English captions, tells speakers apart, and notices sounds without words. Without it, scripts come from YouTube only and lines are muted.
 
+## Ideas for stuck players
+
+With the language model of [Tritomite](https://github.com/L0GIC0L/Tritomite) on the phone (2.6 GB or more), Kowalski has ideas:
+
+- **A scene.** In the lobby the host lets it think of what else could be going on in the clip, and picks one for everybody.
+- **A line.** When you rewrite, "Ideas for this line" writes three that fit the scene, the lines before, and the time there is. Touch one to use it, and change it as you like. When you improvise, "What could I say?" does the same in the booth, and what you pick stands under the picture to be read.
+
+Each player needs it on their own phone for ideas about their lines; the scene reaches everybody. Nothing leaves the phone for it, and
+without it these buttons are not there and the game is the same.
+
 ## Good to know
 
 - All phones have to be on the same Wi-Fi or on one phone's hotspot. A VPN can keep phones apart too, so turn it off if they do not find each other. Some guest networks keep phones apart; a hotspot helps there.

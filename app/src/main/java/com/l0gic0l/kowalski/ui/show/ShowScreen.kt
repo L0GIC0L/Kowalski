@@ -86,8 +86,8 @@ fun ShowScreen(model: AppModel, session: Session, onNewClip: () -> Unit) {
                         Box(Modifier.fillMaxSize()) {
                             when (phase) {
                                 Phase.LOBBY -> if (seat is Desk) Arriving(s) else LobbyPage(model, session, s, onNewClip)
-                                Phase.WRITE -> WritePage(session, s)
-                                Phase.RECORD -> BoothPage(session, s)
+                                Phase.WRITE -> WritePage(session, s, model.muse)
+                                Phase.RECORD -> BoothPage(session, s, model.muse)
                                 Phase.MIX -> MixPage(session, s)
                                 Phase.SCREEN, Phase.VOTE, Phase.RESULTS -> PremierePage(model, session, s)
                             }
