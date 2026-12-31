@@ -90,6 +90,8 @@ data class Show(
     val bill: List<Act> = emptyList(),
     /** The evening is over and everybody sees who won it. Phones with an older version stay at the results of the last round. */
     val curtain: Boolean = false,
+    /** Names the evening from its first round on, so that its dubs are kept together. */
+    val evening: String? = null,
 ) {
     fun player(id: String?): Player? = players.firstOrNull { it.id == id }
     val present: List<Player> get() = players.filter { it.here }

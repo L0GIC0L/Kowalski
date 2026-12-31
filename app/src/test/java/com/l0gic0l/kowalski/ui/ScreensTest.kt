@@ -32,6 +32,7 @@ import com.l0gic0l.kowalski.data.Dub
 import com.l0gic0l.kowalski.data.Line
 import com.l0gic0l.kowalski.data.ThemeMode
 import com.l0gic0l.kowalski.data.UiPrefs
+import com.l0gic0l.kowalski.data.byEvening
 import com.l0gic0l.kowalski.game.Act
 import com.l0gic0l.kowalski.game.Ask
 import com.l0gic0l.kowalski.game.Phase
@@ -215,6 +216,28 @@ class ScreensTest {
         shot("dub-words")
         rule.onNodeWithText("Words on the video").performScrollTo().performClick()
         assertTrue(!app.prefs.now.subtitles)
+    }
+
+    @Test fun `an evening is watched in a row`() {
+        val file = File(app.cacheDir, "dub").apply { writeText("x") }
+        val now = System.currentTimeMillis()
+        fun add(id: String, title: String, ago: Long, evening: String?) = model.shelf.add(Dub(id, title, listOf("\uD83D\uDC27 Ada", "\uD83E\uDD8A Milo"), now - ago * 60_000, 28_000, evening = evening, show = evening?.let { "Ada's show" }), file)
+        add("e1", "Penguins argue over a pebble", 90, "e"); add("e2", "Weatherman loses his umbrella", 70, "e"); add("e3", "The soup that fought back", 50, "e")
+        add("s1", "Two cats discuss the weather", 300, null); add("s2", "Alone on its evening", 200, "f")
+        assertEquals(listOf("e" to listOf("e1", "e2", "e3"), null to listOf("s2", "s1")), model.shelf.dubs.value.byEvening().map { (p, d) -> p?.id to d.map { it.id } })
+        show(); tab("Dubs"); shot("dubs-evening")
+        rule.onNodeWithText("Single dubs").assertExists()
+        rule.onNodeWithText("Play all").performClick(); shot("programme")
+        rule.onNodeWithContentDescription("Pause").performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("Play").assertExists()
+        rule.onNodeWithContentDescription("Next dub").performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("Next dub").performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("Next dub").assertIsNotEnabled()
+        rule.onAllNodesWithText("The soup that fought back").assertCountEquals(2)
+        rule.runOnUiThread { listOf("e1", "e2").forEach { id -> model.shelf.delete(model.shelf.dubs.value.first { it.id == id }) } }
+        rule.waitForIdle()
+        rule.onNodeWithText("Play all").assertDoesNotExist()
+        rule.onNodeWithText("The soup that fought back").assertExists()
     }
 
     @Test fun `every tab when empty and dark`() {

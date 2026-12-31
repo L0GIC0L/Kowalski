@@ -52,15 +52,32 @@ import androidx.compose.foundation.lazy.grid.items
 
 /** Every dub this phone has taken part in. */
 @Composable
-fun DubsScreen(model: AppModel, onStage: () -> Unit, onDub: (Dub) -> Unit) {
+fun DubsScreen(model: AppModel, onStage: () -> Unit, onProgramme: (Programme) -> Unit, onDub: (Dub) -> Unit) {
     val dubs by model.shelf.dubs.collectAsStateWithLifecycle()
+    val sections = remember(dubs) { dubs.byEvening() }
     PageScaffold("Dubs", null) { m ->
         LazyVerticalGrid(GridCells.Adaptive(168.dp), m.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (dubs.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Empty(Icons.Rounded.Movie, "No dubs yet", "Every finished show ends up here, on the phone of each player.", "To the stage", onStage) }
-            items(dubs, key = { it.id }) { d -> DubCard(model, d, Modifier.animateItem()) { onDub(d) } }
+            for ((evening, some) in sections) {
+                if (evening != null) item("evening-${evening.id}", { GridItemSpan(maxLineSpan) }) { EveningHead(evening, Modifier.animateItem()) { onProgramme(evening) } }
+                else if (sections.size > 1) item("single-${some.first().id}", { GridItemSpan(maxLineSpan) }) { Text("Single dubs", Modifier.animateItem().padding(start = 4.dp, top = 14.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                items(some, key = { it.id }) { d -> DubCard(model, d, Modifier.animateItem()) { onDub(d) } }
+            }
         }
     }
 }
+
+/** Whose evening it was, and a way to see all of it. */
+@Composable
+private fun EveningHead(evening: Programme, modifier: Modifier, onPlay: () -> Unit) = Row(modifier.padding(start = 4.dp, top = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) {
+        Text(evening.show.ifEmpty { "An evening" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(about(evening), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    FilledTonalButton(onPlay, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Play all") }
+}
+
+private fun about(evening: Programme) = "${DateUtils.getRelativeTimeSpanString(evening.made)}, ${evening.dubs.size} dubs, ${clock(evening.length)}"
 
 @Composable
 fun DubScreen(model: AppModel, id: String, onBack: () -> Unit) {
@@ -77,11 +94,7 @@ fun DubScreen(model: AppModel, id: String, onBack: () -> Unit) {
     PageScaffold(dub.title, onBack, subtitle = DateUtils.getRelativeTimeSpanString(dub.made).toString()) { m ->
         Halves(m, picture = {
             Picture(projector, Modifier.fillMaxWidth()) {
-                if (prefs.subtitles && dub.captions.isNotEmpty()) {
-                    val now by remember(dub.captions) { derivedStateOf { titlesAt(dub.captions, place.longValue) } }
-                    // Drawn as it will be on the file, so that what is seen here is what is sent.
-                    if (now.isNotEmpty()) Canvas(Modifier.matchParentSize().semantics { contentDescription = now.joinToString(" ") { it.text } }) { drawIntoCanvas { c -> c.nativeCanvas.run { save(); translate(0f, size.height / 2); clipRect(0f, 0f, size.width, size.height / 2); saveLayer(0f, 0f, size.width, size.height / 2, null); Titles.draw(this, now, size.width.toInt(), (size.height / 2).toInt()); restore(); restore() } } }
-                }
+                if (prefs.subtitles) Words(dub, place)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FilledIconButton({ if (projector.player.isPlaying) projector.pause() else projector.play() }, modifier = Modifier.size(52.dp), shapes = IconButtonDefaults.shapes()) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play") }
@@ -99,4 +112,12 @@ fun DubScreen(model: AppModel, id: String, onBack: () -> Unit) {
         })
     }
     if (deleting) AlertDialog({ deleting = false }, title = { Text("Delete this dub?") }, text = { Text("The other players keep theirs.") }, confirmButton = { TextButton({ deleting = false; model.shelf.delete(dub) }) { Text("Delete") } }, dismissButton = { TextButton({ deleting = false }) { Text("Keep") } })
+}
+
+/** The words of [dub], drawn as they will be on the file, so that what is seen here is what is sent. */
+@Composable
+internal fun BoxScope.Words(dub: Dub, place: LongState) {
+    if (dub.captions.isEmpty()) return
+    val now by remember(dub.captions, place) { derivedStateOf { titlesAt(dub.captions, place.longValue) } }
+    if (now.isNotEmpty()) Canvas(Modifier.matchParentSize().semantics { contentDescription = now.joinToString(" ") { it.text } }) { drawIntoCanvas { c -> c.nativeCanvas.run { save(); translate(0f, size.height / 2); clipRect(0f, 0f, size.width, size.height / 2); saveLayer(0f, 0f, size.width, size.height / 2, null); Titles.draw(this, now, size.width.toInt(), (size.height / 2).toInt()); restore(); restore() } } }
 }
