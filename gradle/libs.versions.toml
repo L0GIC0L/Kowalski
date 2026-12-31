@@ -15,11 +15,8 @@ coil = "3.7.0"
 okhttp = "5.5.1"
 # yt-dlp with the Python it runs on.
 youtubedl = "0.18.1"
+# Unpacks that Python. A newer one than it asks for.
 commonsCompress = "1.27.1"
-# Speech to text on the phone, Apache 2.0.
-sherpa = "2.0.4"
-# Reaches the part of sherpa-onnx that takes voices out, which has no Kotlin of its own.
-jna = "5.19.1"
 # Draws the QR code of a room.
 zxing = "3.5.4"
 junit = "4.13.2"
@@ -64,6 +61,7 @@ roborazzi = { group = "io.github.takahirom.roborazzi", name = "roborazzi", versi
 roborazzi-compose = { group = "io.github.takahirom.roborazzi", name = "roborazzi-compose", version.ref = "roborazzi" }
 
 [plugins]
+android-library = { id = "com.android.library", version.ref = "agp" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

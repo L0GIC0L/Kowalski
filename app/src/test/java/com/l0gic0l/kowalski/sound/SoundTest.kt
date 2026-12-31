@@ -14,7 +14,6 @@ import kotlin.math.sqrt
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class SoundTest {
@@ -292,22 +291,5 @@ class SoundTest {
         assertTrue(Mixer.timing(own, take(1050), 6000) in 35..60)
         assertTrue(Mixer.timing(own, take(0, 5000), 6000) < 20)
         assertEquals(0, Mixer.timing(own, ShortArray(samples(6000)), 6000))
-    }
-
-    /** Needs the Linux build of sherpa-onnx in SHERPA_LIB, the model in SPLEETER, and a mix.wav, speech.wav and bed.wav in SEPARATE. */
-    @Test fun voicesAreTakenOut() {
-        val lib = System.getenv("SHERPA_LIB")
-        assumeTrue(lib != null)
-        System.setProperty("jna.library.path", lib!!)
-        fun wav(n: String) = File(System.getenv("SEPARATE"), n)
-        val mix = Wav.read(wav("mix.wav"))
-        val speech = Wav.read(wav("speech.wav")).data
-        val m = System.getenv("SPLEETER")
-        val to = temp()
-        assertTrue(Separator.withoutVoices(mix, "$m/vocals.int8.onnx", "$m/accompaniment.int8.onnx", 2, to))
-        val out = Wav.read(to)
-        assertEquals(mix.data.size, out.data.size)
-        fun speechIn(x: ShortArray): Double { var a = 0.0; var b = 0.0; for (i in x.indices) if (i < speech.size) { a += x[i].toDouble() * speech[i]; b += speech[i].toDouble() * speech[i] }; return a / b }
-        assertTrue("was ${speechIn(mix.data)}, is ${speechIn(out.data)}", abs(speechIn(out.data)) < 0.12)
     }
 }

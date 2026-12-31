@@ -31,7 +31,7 @@ internal class SettingGroup(val title: String?, val rows: List<SettingRow>)
 internal class SettingPage(val id: String, val title: String, val icon: ImageVector, val turn: Float, val groups: List<SettingGroup>)
 
 /** What rows ask of the screen they are on. */
-internal class SettingsActions(val folder: () -> Unit = {}, val restore: () -> Unit = {}, val clearKit: () -> Unit = {}, val reset: () -> Unit = {}, val browse: (String) -> Unit = {})
+internal class SettingsActions(val folder: () -> Unit = {}, val restore: () -> Unit = {}, val openKit: () -> Unit = {}, val reset: () -> Unit = {}, val browse: (String) -> Unit = {})
 
 private class Rows(private val change: (UiPrefs.() -> UiPrefs) -> Unit) {
     val list = mutableListOf<SettingRow>()
@@ -74,7 +74,7 @@ internal fun settingsPages(p: UiPrefs, model: AppModel, there: Set<Tool> = empty
         SettingPage("kit", "Auto kit", Icons.Rounded.AutoAwesome, 85f, listOf(group(null) {
             if (there.size < Tool.entries.size) row("Get the auto kit", "Download voice removal, captions, speakers, sounds") { KitCard(model) }
             for (t in Tool.entries.filter { it in there }) row(t.label, t.about) { RowFrame(t.label, t.about, Icons.Rounded.CheckCircle, active = true) }
-            if (there.isNotEmpty()) action("Delete the auto kit", "Frees about ${megabytes(there.sumOf { it.bytes })}", Icons.Rounded.Delete, act.clearKit)
+            if (there.isNotEmpty()) action("Open Tritomite", "It keeps the auto kit, and can delete it", Icons.Rounded.Widgets, act.openKit)
         })),
         SettingPage("dubs", "Finished dubs", Icons.Rounded.Movie, 130f, listOf(group(null) {
             switch("Export finished dubs", "Gallery, Movies, folder", Icons.Rounded.SaveAlt, p.export, said = if (home != null) "Each one goes to $home" else if (Build.VERSION.SDK_INT >= 29) "Each one goes to Movies/Kowalski" else "Choose a folder for them below") { copy(export = it) }
@@ -119,7 +119,7 @@ internal fun settingsPages(p: UiPrefs, model: AppModel, there: Set<Tool> = empty
         SettingPage("about", "About", Icons.Rounded.Info, 15f, listOf(group(null) {
             action("Kowalski ${BuildConfig.VERSION_NAME}", "GPL 3. No server, no account, no tracking.", Icons.Rounded.Code) { act.browse("https://github.com/L0GIC0L/Kowalski") }
             action("New versions", "What changed, and the newest file", Icons.Rounded.NewReleases) { act.browse("https://github.com/L0GIC0L/Kowalski/releases") }
-            action("sherpa-onnx", "Runs the auto kit. Apache 2.0.", Icons.Rounded.AutoAwesome) { act.browse("https://github.com/k2-fsa/sherpa-onnx") }
+            action("Tritomite", "Keeps and runs the auto kit", Icons.Rounded.AutoAwesome) { act.browse("https://github.com/L0GIC0L/Tritomite") }
             action("yt-dlp", "Fetches the videos. The Unlicense.", Icons.Rounded.OndemandVideo) { act.browse("https://github.com/yt-dlp/yt-dlp") }
         })),
     )

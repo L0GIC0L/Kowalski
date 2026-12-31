@@ -51,7 +51,8 @@ Up to 2 seconds of the video before and after come along with each new clip, as 
 
 What becomes of the original voices is up to each clip: they are **cut out** while music and noises stay (where nobody speaks, the original sound is left alone), **muted** under each line, or **kept low**. Behind each line, and for any other stretch, the clip can be turned down or blocked out by hand. "Behind a dub" plays the clip as it will be heard.
 
-The **auto kit** (220 MB, fetched once when you want it) does the automatic part on the phone itself, with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx):
+The **auto kit** (220 MB, fetched once when you want it) does the automatic part on the phone itself. It lives in
+[Tritomite](https://github.com/L0GIC0L/Tritomite), an app that keeps such models once for all apps with its signature:
 it removes voices, writes English captions, tells speakers apart, and notices sounds without words. Without it, scripts come from YouTube only and lines are muted.
 
 ## Good to know
@@ -80,4 +81,4 @@ and merge to main. GitHub Actions then tests, builds, signs and publishes the ve
 ## License
 
 GPL 3, as the app contains [youtubedl-android](https://github.com/yausername/youtubedl-android).
-The models of the auto kit are not part of the app and have licenses of their own.
+The models of the auto kit are not part of the app and have licenses of their own. The folder `tritomite` is a copy of `client` from Tritomite.

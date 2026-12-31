@@ -37,7 +37,7 @@ class KowalskiApp : Application(), SingletonImageLoader.Factory {
     val prefs by lazy { Prefs(File(filesDir, "settings.json"), File(noBackupFilesDir, "key")) }
     val shelf by lazy { Shelf(File(filesDir, "clips"), File(filesDir, "dubs"), File(cacheDir, "guests").apply { mkdirs() }) }
     val youtube by lazy { YouTube(this) { client } }
-    val kit by lazy { Kit(this, { client }, scope) }
+    val kit by lazy { Kit(this, scope) }
     val studio by lazy { Studio(this) }
     val maker by lazy { Maker(shelf, youtube, kit, studio, prefs, File(cacheDir, "scratch")) }
     val finder by lazy { Finder(this) }

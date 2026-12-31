@@ -30,7 +30,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.l0gic0l.kowalski.data.*
 import com.l0gic0l.kowalski.ui.AppModel
 import com.l0gic0l.kowalski.ui.adaptive.*
@@ -44,30 +47,40 @@ import com.l0gic0l.kowalski.clip.Tool
 
 fun megabytes(bytes: Long): String = "${(bytes + 500_000) / 1_000_000} MB"
 
-/** Offers the auto kit where it is not there yet, and shows how it comes. Nothing once it is all there. */
+/** Offers the auto kit where it is not there yet, and shows how an old one moves. Nothing once it is all there. */
 @Composable
 fun KitCard(model: AppModel) {
     val there by model.kit.there.collectAsStateWithLifecycle()
-    val getting by model.kit.getting.collectAsStateWithLifecycle()
+    val moving by model.kit.moving.collectAsStateWithLifecycle()
     val missing = Tool.entries.filter { it !in there }
-    if (missing.isEmpty()) return
+    if (missing.isEmpty() && moving == null) return
+    // It may arrive while the card is on the screen.
+    LifecycleStartEffect(model) { val job = lifecycleScope.launch { model.kit.watch() }; onStopOrDispose { job.cancel() } }
+    KitCard(missing.sumOf { it.bytes }, moving, model.kit.home, model::openTritomite)
+}
+
+/** [missing] is in bytes, [moving] says how far the old kit is on its way, and [home] whether Tritomite is there. */
+@Composable
+internal fun KitCard(missing: Long, moving: Float?, home: Boolean, onOpen: () -> Unit) {
     val c = voiceTint(5)
     Surface(Modifier.fillMaxWidth(), shape = corner(28.dp), color = c.container, contentColor = c.onContainer) {
         Column(Modifier.padding(18.dp), Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                ShapeBadge(Icons.Rounded.AutoAwesome, Badge.SUNNY, c.strong, c.onStrong, size = 52.dp, active = getting != null)
+                ShapeBadge(Icons.Rounded.AutoAwesome, Badge.SUNNY, c.strong, c.onStrong, size = 52.dp, active = moving != null)
                 Column(Modifier.weight(1f)) {
-                    Text("Get the auto kit", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Cuts the voices out, writes missing captions and finds out who speaks. It runs on this phone alone.", style = MaterialTheme.typography.bodyMedium)
+                    Text(if (moving != null) "Moving the auto kit" else "Get the auto kit", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (moving != null) "It goes to Tritomite, where your other apps can use it too. Nothing is downloaded again."
+                        else "Cuts the voices out, writes missing captions and finds out who speaks. It is kept in Tritomite, an app that all your apps can share, and runs on this phone alone.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             }
-            val g = getting
-            if (g != null && g.trouble == null) {
-                LinearWavyProgressIndicator({ g.part }, Modifier.fillMaxWidth(), color = c.strong, trackColor = c.onContainer.copy(alpha = 0.2f))
-                Row(verticalAlignment = Alignment.CenterVertically) { Text("${(g.part * 100).toInt()}%", Modifier.weight(1f)); TextButton(model.kit::stop, colors = ButtonDefaults.textButtonColors(contentColor = c.onContainer)) { Text("Stop") } }
+            if (moving != null) {
+                LinearWavyProgressIndicator({ moving }, Modifier.fillMaxWidth(), color = c.strong, trackColor = c.onContainer.copy(alpha = 0.2f))
+                Text("${(moving * 100).toInt()}%")
             } else {
-                g?.trouble?.let { Text(it, fontWeight = FontWeight.Bold) }
-                Button({ model.kit.fetch() }, shapes = ButtonDefaults.shapes(), colors = ButtonDefaults.buttonColors(c.strong, c.onStrong)) { Text("Download ${megabytes(missing.sumOf { it.bytes })}") }
+                Button(onOpen, shapes = ButtonDefaults.shapes(), colors = ButtonDefaults.buttonColors(c.strong, c.onStrong)) { Text(if (home) "Get ${megabytes(missing)} in Tritomite" else "Get Tritomite") }
             }
         }
     }
