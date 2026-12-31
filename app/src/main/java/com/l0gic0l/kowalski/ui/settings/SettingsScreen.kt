@@ -161,14 +161,12 @@ private fun rememberPages(model: AppModel): List<SettingPage> {
     val there by model.kit.there.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var resetting by rememberSaveable { mutableStateOf(false) }
-    var clearing by rememberSaveable { mutableStateOf(false) }
     val home by produceState<String?>(null, p.folder) { value = withContext(Dispatchers.IO) { model.app.keeper.folderName() } }
     val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(model::chooseFolder) }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { model.openPack(it, onClip = {}, onRequest = {}) } }
     if (resetting) AlertDialog({ resetting = false }, { TextButton({ resetting = false; model.app.prefs.change { reset() } }) { Text("Reset") } }, dismissButton = { TextButton({ resetting = false }) { Text("Cancel") } }, title = { Text("Reset settings?") }, text = { Text("Your name, clips, dubs and folder stay.") })
-    if (clearing) AlertDialog({ clearing = false }, { TextButton({ clearing = false; model.kit.delete() }) { Text("Delete") } }, dismissButton = { TextButton({ clearing = false }) { Text("Keep") } }, title = { Text("Delete the auto kit?") }, text = { Text("Your clips stay as they are. New ones get no automatic captions or voice removal.") })
     return settingsPages(p, model, there, home, SettingsActions(
-        folder = { choose.launch(null) }, restore = { restore.launch("*/*") }, clearKit = { clearing = true }, reset = { resetting = true },
+        folder = { choose.launch(null) }, restore = { restore.launch("*/*") }, openKit = model::openTritomite, reset = { resetting = true },
         browse = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }.onFailure { model.tell("No app can open $url") } },
     ))
 }

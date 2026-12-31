@@ -13,8 +13,9 @@ android {
         applicationId = "io.github.l0gic0l.kowalski"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "3.2.0"
+        versionCode = 7
+        versionName = "3.3.0"
+        manifestPlaceholders["label"] = "@string/app_name"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -30,8 +31,6 @@ android {
     packaging {
         // The Python is a program that Android has to unpack before it can run.
         jniLibs.useLegacyPackaging = true
-        // The C library stays, as it alone can take voices out.
-        jniLibs.excludes += setOf("**/libsherpa-onnx-cxx-api.so")
         resources.excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/AL2.0", "META-INF/LGPL2.1")
     }
 
@@ -41,7 +40,7 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // A second copy beside the first, for the test in which one joins the other.
-            providers.gradleProperty("idSuffix").orNull?.let { applicationIdSuffix = it }
+            providers.gradleProperty("idSuffix").orNull?.let { applicationIdSuffix = it; manifestPlaceholders["label"] = "Kowalski test" }
             // Unsigned by default. -PdebugSigned signs with the debug key instead, for an APK that installs straight away.
             if (providers.gradleProperty("debugSigned").isPresent) signingConfig = signingConfigs.getByName("debug")
         }
@@ -112,12 +111,10 @@ dependencies {
     implementation(libs.youtubedl)
     implementation(libs.commons.compress)
     implementation(libs.zxing.core)
-    implementation("com.k2fsa:sherpa-onnx:${libs.versions.sherpa.get()}@aar")
-    implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
+    implementation(project(":tritomite"))
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
-    testImplementation("net.java.dev.jna:jna:${libs.versions.jna.get()}")
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)

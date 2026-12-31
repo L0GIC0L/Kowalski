@@ -1,0 +1,5 @@
+- The auto kit moves out into Tritomite, an app that all your apps can share it through. Install Tritomite and Kowalski hands its kit over by itself, with nothing to download again
+- Without Tritomite everything else works as before: scripts come from YouTube's captions, and lines are muted
+- Kowalski is much smaller
+
+Works with 3.0 to 3.2.

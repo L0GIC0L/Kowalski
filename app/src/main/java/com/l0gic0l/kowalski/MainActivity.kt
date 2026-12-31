@@ -14,6 +14,8 @@ import com.l0gic0l.kowalski.ui.AppModel
 import com.l0gic0l.kowalski.ui.Opening
 import com.l0gic0l.kowalski.ui.Shell
 import com.l0gic0l.kowalski.ui.motion.AnimationSpeed
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<AppModel>()
@@ -37,6 +39,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         KowalskiApp.of(this).backstage.seen = true
+        // The kit may have been fetched or deleted over there.
+        lifecycleScope.launch { model.kit.look() }
         AnimationSpeed.refresh(this)
     }
 

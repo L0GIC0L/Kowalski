@@ -89,11 +89,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private fun labor(what: String, label: String, onTrouble: (String) -> Unit = ::tell, f: suspend (tell: (String, Float?) -> Unit) -> Unit): Job = attempt(what, { t -> onTrouble(t); app.backstage.call("$what did not work", t) }) { app.backstage.during(label, f) }
 
     init {
-        // The kit is fetched without waiting for it here.
+        // The kit moves to Tritomite without waiting for it here.
         viewModelScope.launch {
             var id: Int? = null
             try {
-                kit.getting.map { it != null && it.trouble == null }.distinctUntilChanged().collect { on -> if (on) id = app.backstage.begin("Fetching the auto kit") else { id?.let(app.backstage::end); id = null } }
+                kit.moving.map { it != null }.distinctUntilChanged().collect { on -> if (on) id = app.backstage.begin("Moving the auto kit") else { id?.let(app.backstage::end); id = null } }
             } finally { id?.let(app.backstage::end) }
         }
     }
@@ -232,6 +232,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun hasBed(clip: Clip): Boolean = shelf.bed(clip).exists()
+    /** Opens Tritomite, or the page to get it from. */
+    fun openTritomite() { runCatching { app.startActivity(kit.opening()) }.onFailure { tell("No app can open Tritomite's page") } }
+
     val canMute: Boolean get() = Tool.VOICES in kit.there.value
 
     /** A copy of [file] that other apps may read, under a name that says what it is. */

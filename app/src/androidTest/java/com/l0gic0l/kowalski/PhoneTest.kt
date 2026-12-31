@@ -9,7 +9,6 @@ import android.provider.MediaStore
 import androidx.activity.compose.setContent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.l0gic0l.kowalski.clip.Tool
 import com.l0gic0l.kowalski.clip.Kit
 import com.l0gic0l.kowalski.clip.Raw
 import com.l0gic0l.kowalski.clip.Video
@@ -41,6 +40,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -267,18 +267,12 @@ class PhoneTest {
         }
     }
 
-    /** The part of the kit that finds sounds is fetched and listens. */
-    @Test fun soundsAreFound() = runBlocking {
-        app.kit.fetch(listOf(Tool.SOUNDS))
-        withTimeout(180_000) { app.kit.getting.first { it == null || it.trouble != null } }.let { assertNull(it?.trouble) }
-        assertTrue(Tool.SOUNDS in app.kit.there.value)
-        // Somebody whistles from the second second to the fourth, going up and down a little.
-        var turn = 0.0
-        val whistle = FloatArray(Kit.SMALL * 6) { i -> val t = i / Kit.SMALL.toDouble(); turn += 2 * Math.PI * (1_500 + 250 * kotlin.math.sin(t * 9)) / Kit.SMALL; if (t in 2.0..4.0) (0.4 * kotlin.math.sin(turn)).toFloat() else 0f }
-        val found = app.kit.sounds(whistle)
-        Journal.note("PhoneTest", "Sounds: $found")
-        assertTrue("$found", found != null)
-        assertEquals("silence has none", emptyList<Any>(), app.kit.sounds(FloatArray(Kit.SMALL * 4)))
+    /** Without Tritomite there is no kit, and nothing minds. */
+    @Test fun worksWithoutTheKit() = runBlocking {
+        app.kit.look()
+        assertFalse(app.kit.home)
+        assertTrue(app.kit.there.value.isEmpty())
+        assertNull(app.kit.sounds(FloatArray(Kit.SMALL * 4)))
     }
 
     /** From the last voice to the points, all by itself. */
