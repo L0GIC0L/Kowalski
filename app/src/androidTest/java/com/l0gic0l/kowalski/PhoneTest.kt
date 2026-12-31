@@ -284,8 +284,11 @@ class PhoneTest {
         kotlinx.coroutines.delay(4_000)
         val how = listOf(a, b).joinToString { s -> s.projector.player.run { "state $playbackState, wanted $playWhenReady, held back $playbackSuppressionReason, at $currentPosition, $playerError" } }
         assertTrue("both play: $how", a.projector.player.isPlaying && b.projector.player.isPlaying)
-        val apart = abs(a.projector.position - b.projector.position)
-        assertTrue("$apart ms apart", apart < 200)
+        // Whoever began up to 600 ms late catches up by 50 ms a second, see Projector.follow, so on a slow phone it takes longer than this.
+        fun apart() = abs(a.projector.position - b.projector.position)
+        val soon = System.nanoTime() + 7_000_000_000
+        while (apart() >= 200 && System.nanoTime() < soon) kotlinx.coroutines.delay(100)
+        apart().let { assertTrue("$it ms apart", it < 200) }
         withTimeout(30_000) { host.show.first { it!!.phase == Phase.RESULTS } }
         withTimeout(30_000) { a.saved.first { it != null }; b.saved.first { it != null } }
     }
