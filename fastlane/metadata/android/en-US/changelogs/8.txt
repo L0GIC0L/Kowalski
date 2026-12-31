@@ -1,0 +1,5 @@
+- Kowalski has ideas: the host can let it think of a silly scene for a clip, which everybody then plays
+- Stuck when you rewrite or improvise? It suggests three lines that fit the scene and the time there is
+- For this it uses the language model in Tritomite, on your phone alone. You find it in Settings, Auto kit. Without it everything works as before
+
+Works with 3.0 to 3.3. Phones with an older version do not see the scene.

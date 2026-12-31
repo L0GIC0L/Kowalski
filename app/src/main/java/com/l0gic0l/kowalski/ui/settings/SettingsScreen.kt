@@ -45,6 +45,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.kowalski.data.UiPrefs
 import com.l0gic0l.kowalski.ui.AppModel
+import com.l0gic0l.kowalski.ui.show.museReady
 import com.l0gic0l.kowalski.ui.components.PageColumn
 import com.l0gic0l.kowalski.ui.components.PageColumns
 import com.l0gic0l.kowalski.ui.components.PageScaffold
@@ -159,6 +160,7 @@ internal fun findSettings(pages: List<SettingPage>, words: String): List<Pair<Se
 private fun rememberPages(model: AppModel): List<SettingPage> {
     val p by model.prefs.collectAsStateWithLifecycle()
     val there by model.kit.there.collectAsStateWithLifecycle()
+    val writes = museReady(model.muse)
     val context = LocalContext.current
     var resetting by rememberSaveable { mutableStateOf(false) }
     val home by produceState<String?>(null, p.folder) { value = withContext(Dispatchers.IO) { model.app.keeper.folderName() } }
@@ -166,8 +168,8 @@ private fun rememberPages(model: AppModel): List<SettingPage> {
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { model.openPack(it, onClip = {}, onRequest = {}) } }
     if (resetting) AlertDialog({ resetting = false }, { TextButton({ resetting = false; model.app.prefs.change { reset() } }) { Text("Reset") } }, dismissButton = { TextButton({ resetting = false }) { Text("Cancel") } }, title = { Text("Reset settings?") }, text = { Text("Your name, clips, dubs and folder stay.") })
     return settingsPages(p, model, there, home, SettingsActions(
-        folder = { choose.launch(null) }, restore = { restore.launch("*/*") }, openKit = model::openTritomite, reset = { resetting = true },
-        browse = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }.onFailure { model.tell("No app can open $url") } },
+        folder = { choose.launch(null) }, restore = { restore.launch("*/*") }, openKit = model::openTritomite, openWriter = model::openWriter, reset = { resetting = true },
+        writes = writes, browse = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }.onFailure { model.tell("No app can open $url") } },
     ))
 }
 

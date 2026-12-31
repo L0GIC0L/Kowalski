@@ -60,7 +60,7 @@ private enum class Tool(val label: String) { VOICE("Voice"), VOLUME("Volume"), N
 
 /** Where the voices are recorded, one line after the other: record it, hear it, go on to the next. */
 @Composable
-fun BoothPage(session: Session, s: Show) {
+fun BoothPage(session: Session, s: Show, muse: Muse) {
     val seat = session.seat
     val clip = s.clip ?: return
     val mine = s.linesOf(seat.me)
@@ -70,6 +70,10 @@ fun BoothPage(session: Session, s: Show) {
     val place = rememberPlace(session.projector.takeIf { video != null })
     val done = s.player(seat.me)?.done == true
     val turn = s.turn
+    val ready = museReady(muse)
+    val free = s.rules.script == ScriptMode.IMPROVISE
+    // Ideas to read out while improvising, by line. Only this phone knows of them.
+    var picked by rememberSaveable(s.round) { mutableStateOf(emptyMap<Int, String>()) }
     val context = LocalContext.current
     var refused by rememberSaveable { mutableStateOf(false) }
     var wanted by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -105,9 +109,10 @@ fun BoothPage(session: Session, s: Show) {
             if (b.doing == Doing.COUNTING) ComingUp(b.near, Modifier.align(Alignment.TopStart))
             if (b.doing == Doing.RECORDING || b.doing == Doing.NOISE) LiveMark(session, Modifier.align(Alignment.TopStart))
         }
-        ReadAlong(clip.parts, { s.said(it) }, { l -> s.player(s.cast[l.id])?.name }, { l -> s.player(s.cast[l.id])?.seat ?: 0 }, { s.cast[it.id] == seat.me }, place, hidden = s.rules.script == ScriptMode.IMPROVISE)
+        ReadAlong(clip.parts, { if (free && !it.sound) picked[it.id].orEmpty() else s.said(it) }, { l -> s.player(s.cast[l.id])?.name }, { l -> s.player(s.cast[l.id])?.seat ?: 0 }, { s.cast[it.id] == seat.me }, place)
     }, controls = {
         b.trouble?.let { TroubleCard(it) }
+        if (!done) SceneNote(s)
         if (refused) TroubleCard("Without the microphone there is no voice.", "Allow") { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }
         if (line == null) { Panel { Text("You have no lines this time", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("Enjoy the show. It begins as soon as the others are done.") }; Waiting(session, s, "Go on without the rest"); return@Halves }
         if (done) {
@@ -149,6 +154,8 @@ fun BoothPage(session: Session, s: Show) {
             @Composable fun hint() = Text(when { b.doing == Doing.COUNTING -> "The clip runs up to your line"; b.doing == Doing.RECORDING -> if (line.sound) "Now, let it out" else "Speak now"; b.doing == Doing.NOISE -> "Make your noise"; b.original && b.line != null -> "The original. Record whenever you are ready."; b.doing == Doing.PLAYING && b.line != null -> "This is how it sounds"; has -> "Not happy? Record it again."; else -> "Tap the microphone to record" }, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // What comes next stays in reach, so the hint is only above it while there is something to wait for.
             if (!has || !b.idle) hint()
+            // Whoever makes something up may get stuck.
+            if (ready && free && !line.sound) Ideas("${s.round} ${line.id}", "What could I say?", { muse.lines(s, line, it) }, enabled = !live, taken = picked[line.id]) { picked = if (picked[line.id] == it) picked - line.id else picked + (line.id to it) }
             if (next != null) {
                 if (has) Button({ go(next) }, enabled = b.idle, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Fitting("Good, on to line ${next + 1}"); Spacer(Modifier.width(8.dp)); Icon(Icons.AutoMirrored.Rounded.ArrowForward, null) }
                 if (b.recorded.isEmpty() && flow > 1) TextButton({ record(null) }, enabled = video != null && b.idle, modifier = Modifier.fillMaxWidth()) { Text("Or ${if (flow == mine.size) "all " else ""}$flow lines in one go") }

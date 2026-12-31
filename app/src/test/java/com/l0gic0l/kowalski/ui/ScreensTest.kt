@@ -381,6 +381,61 @@ class ScreensTest {
         assertEquals(Ask.Write(0, "Hand over the sandwich, Gerald."), seat.asked.last { it is Ask.Write })
     }
 
+    private val answer = "1. \"Hand over the sandwich, Gerald.\"\n2. **My mother knits submarines.**\n3. Is this the queue for the moon?"
+
+    @Test fun `ideas for a line`() {
+        fill(); com.l0gic0l.kowalski.play.FakeWriter(answer).install(app)
+        val seat = play(room(Phase.WRITE).copy(scene = "Two penguins run a very bad hotel."))
+        await(5_000) { rule.onAllNodesWithText("Ideas for this line").fetchSemanticsNodes().size == 2 }
+        rule.onNodeWithText("Two penguins run a very bad hotel.").assertExists()
+        rule.onAllNodesWithText("Ideas for this line").onFirst().performScrollTo().performClick()
+        await(5_000) { rule.onAllNodesWithText("My mother knits submarines.").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("My mother knits submarines.").performScrollTo().performClick()
+        await(5_000) { rule.mainClock.advanceTimeBy(100); synchronized(seat.asked) { Ask.Write(0, "My mother knits submarines.") in seat.asked } }
+        shot("write-ideas")
+        rule.onNodeWithText("Other ideas").assertExists()
+    }
+
+    @Test fun `ideas while improvising`() {
+        fill(); com.l0gic0l.kowalski.play.FakeWriter(answer).install(app)
+        play(room(Phase.RECORD).copy(rules = Rules(script = ScriptMode.IMPROVISE)))
+        await(5_000) { rule.onAllNodesWithText("What could I say?").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("What could I say?").performScrollTo().performClick()
+        await(5_000) { rule.onAllNodesWithText("Hand over the sandwich, Gerald.").fetchSemanticsNodes().isNotEmpty() }
+        // What is picked stands under the picture, to be read like any other line.
+        rule.onNodeWithText("Hand over the sandwich, Gerald.").performScrollTo().performClick(); rule.waitForIdle(); shot("booth-ideas")
+        rule.onAllNodesWithText("Hand over the sandwich, Gerald.").assertCountEquals(2)
+        rule.onNodeWithText("Say something!").assertDoesNotExist()
+        // Each line has ideas of its own.
+        rule.onNodeWithContentDescription("The next line").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("My mother knits submarines.").assertDoesNotExist()
+        rule.onNodeWithText("What could I say?").assertExists()
+    }
+
+    @Test fun `the host picks a scene`() {
+        fill(); val writer = com.l0gic0l.kowalski.play.FakeWriter("Two penguins run a very bad hotel.\nThe pebble is a job interview.\nThey are spies who forgot the password."); writer.install(app)
+        val seat = play(room(Phase.LOBBY, 0))
+        await(5_000) { rule.onAllNodesWithText("Think of a scene").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Think of a scene").performScrollTo().performClick()
+        await(5_000) { rule.onAllNodesWithText("The pebble is a job interview.").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("The pebble is a job interview.").performScrollTo(); shot("lobby-scene")
+        rule.onNodeWithText("The pebble is a job interview.").performClick()
+        assertEquals(Ask.Scene("The pebble is a job interview."), seat.asked.last())
+        writer.refuse = "Tritomite ran out of memory"
+        rule.onNodeWithText("Other ideas").performScrollTo().performClick()
+        await(5_000) { rule.onAllNodesWithText("Tritomite ran out of memory").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("The pebble is a job interview.").assertExists()
+    }
+
+    @Test fun `without the model there is no word of ideas`() {
+        fill(); play(room(Phase.LOBBY, 0))
+        rule.waitForIdle()
+        rule.onNodeWithText("Think of a scene").assertDoesNotExist(); rule.onNodeWithText("Scene").assertDoesNotExist()
+        rule.runOnUiThread { (session!!.seat.show as MutableStateFlow<Show?>).value = room(Phase.WRITE) }; rule.waitForIdle()
+        rule.onAllNodesWithText("What do they say now?").assertCountEquals(2)
+        rule.onNodeWithText("Ideas for this line").assertDoesNotExist()
+    }
+
     @Test fun `sounds and noises in the booth`() {
         fill()
         // Two of Ada's three lines are at the same time, and the second of them is a scream.

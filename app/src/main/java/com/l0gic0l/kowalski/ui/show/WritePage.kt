@@ -49,7 +49,7 @@ import kotlinx.coroutines.delay
 
 /** New words for the player's own lines, with the clip at hand to see what fits. */
 @Composable
-fun WritePage(session: Session, s: Show) {
+fun WritePage(session: Session, s: Show, muse: Muse) {
     val seat = session.seat
     val clip = s.clip ?: return
     val mine = s.linesOf(seat.me)
@@ -57,11 +57,13 @@ fun WritePage(session: Session, s: Show) {
     val booth by session.booth.collectAsStateWithLifecycle()
     val place = rememberPlace(session.projector.takeIf { video != null })
     val done = s.player(seat.me)?.done == true
+    val ready = museReady(muse)
     Column(Modifier.fillMaxSize()) {
     if (!keyboardUp) Crew(s, seat.me)
     Halves(Modifier.weight(1f), picture = {
         Picture(session.projector, Modifier.fillMaxWidth())
     }, controls = {
+        SceneNote(s)
         if (mine.isEmpty()) Text("You have no lines this time. Enjoy the show.", style = MaterialTheme.typography.titleMedium)
         for (l in mine) {
             var text by rememberSaveable(s.round, l.id) { mutableStateOf(s.words[l.id].orEmpty()) }
@@ -74,6 +76,8 @@ fun WritePage(session: Session, s: Show) {
                 }
                 OutlinedTextField(text, { text = it.take(200) }, Modifier.fillMaxWidth(), placeholder = { Text("What do they say now?") }, shape = corner(16.dp), enabled = !done, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next))
                 Fit(text, l)
+                // A sound has no words to make up.
+                if (ready && !done && !l.sound) Ideas("${s.round} ${l.id}", "Ideas for this line", { muse.lines(s, l, it) }, taken = text) { text = it }
             }
         }
         if (mine.isNotEmpty()) Button({ seat.ask(Ask.Done(!done)) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (done) "Wait, change something" else "Done writing") }

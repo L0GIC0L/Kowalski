@@ -19,6 +19,8 @@ import com.l0gic0l.kowalski.data.Prefs
 import com.l0gic0l.kowalski.data.Shelf
 import com.l0gic0l.kowalski.net.Finder
 import com.l0gic0l.kowalski.post.Posts
+import com.l0gic0l.kowalski.play.Muse
+import com.l0gic0l.tritomite.client.Tritomite
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -37,7 +39,9 @@ class KowalskiApp : Application(), SingletonImageLoader.Factory {
     val prefs by lazy { Prefs(File(filesDir, "settings.json"), File(noBackupFilesDir, "key")) }
     val shelf by lazy { Shelf(File(filesDir, "clips"), File(filesDir, "dubs"), File(cacheDir, "guests").apply { mkdirs() }) }
     val youtube by lazy { YouTube(this) { client } }
-    val kit by lazy { Kit(this, scope) }
+    private val tritomite by lazy { Tritomite(this) }
+    val kit by lazy { Kit(this, scope, tritomite) }
+    val muse by lazy { Muse(tritomite) }
     val studio by lazy { Studio(this) }
     val maker by lazy { Maker(shelf, youtube, kit, studio, prefs, File(cacheDir, "scratch")) }
     val finder by lazy { Finder(this) }
