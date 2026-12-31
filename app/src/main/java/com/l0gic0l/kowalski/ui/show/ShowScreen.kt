@@ -79,7 +79,7 @@ fun ShowScreen(model: AppModel, session: Session, onNewClip: () -> Unit) {
                 OutlinedButton(model::leave, shapes = ButtonDefaults.shapes()) { Text("Cancel") }
             }
             // Only the lobby has room for a large title.
-            else -> PageScaffold(titleOf(s), ::leave, subtitle = s.clip?.title?.takeIf { s.phase != Phase.LOBBY }, typing = keyboardUp, small = s.phase != Phase.LOBBY, actions = { Deadline(s, seat::now) }) { m ->
+            else -> PageScaffold(titleOf(s), ::leave, subtitle = if (s.curtain) s.name else s.clip?.title?.takeIf { s.phase != Phase.LOBBY }, typing = keyboardUp, small = s.phase != Phase.LOBBY, actions = { Deadline(s, seat::now) }) { m ->
                 Column(m.fillMaxSize()) {
                     AnimatedVisibility(trouble != null) { Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { TroubleCard(trouble.orEmpty()) } }
                     AnimatedContent(s.phase, Modifier.weight(1f), transitionSpec = { (fadeIn(tween(260, 80)) + scaleIn(tween(320, 80), 0.94f)) togetherWith fadeOut(tween(120)) }, label = "phase") { phase ->
@@ -116,7 +116,7 @@ private fun titleOf(s: Show) = when (s.phase) {
     Phase.MIX -> "Cutting the tape"
     Phase.SCREEN -> "Premiere"
     Phase.VOTE -> "Best performance"
-    Phase.RESULTS -> "Final bow"
+    Phase.RESULTS -> if (s.curtain) "Curtain call" else "Final bow"
 }
 
 /** The time that is left of a phase. */

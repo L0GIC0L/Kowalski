@@ -115,6 +115,28 @@ class RefereeTest {
         assertTrue(s.cast.isEmpty() && s.clip!!.copy(lines = s.clip!!.lines.map { it.copy(behind = 100) }) == clip.tidy())
     }
 
+    @Test fun theEveningHasAWinner() {
+        fun Show.round(timing: Int) = (if (phase == Phase.LOBBY) allReady().ask("p0", Ask.Start(1, 0)) else ask("p0", Ask.Again(1, 0))).ask("p0", Ask.Done(true, 40)).ask("p1", Ask.Done(true, timing)).ask("p0", Ask.Mixed()).ask("p0", Ask.Next(0))
+        val one = room(2).round(60)
+        assertEquals(listOf(Act("Clip", mapOf("p0" to 40, "p1" to 60), one.bill[0].honors)), one.bill)
+        assertEquals("p1", one.bill[0].honors["\u23F1\uFE0F Best timing"])
+        assertSame("one round is no evening", one, one.ask("p0", Ask.Curtain(true)))
+        val two = one.round(70)
+        assertSame("only the host", two, two.ask("p1", Ask.Curtain(true)))
+        val end = two.ask("p0", Ask.Curtain(true))
+        assertTrue(end.curtain && end.phase == Phase.RESULTS)
+        assertEquals(listOf(1 to "p1", 2 to "p0"), Referee.standings(end).map { it.first to it.second.id })
+        assertTrue(Triple("\u23F1\uFE0F Best timing", "p1", 2) in Referee.honors(end))
+        assertTrue(Referee.words(end).contains("1. x P1: 130"))
+        assertEquals("they play on", two, end.ask("p0", Ask.Curtain(false)))
+        assertFalse(end.ask("p0", Ask.Lobby).curtain)
+        val fresh = end.ask("p0", Ask.Fresh)
+        assertTrue(fresh.phase == Phase.LOBBY && fresh.bill.isEmpty() && !fresh.curtain && fresh.players.all { it.points == 0 })
+        val back = Referee.join(Referee.leave(two, "p1", 0), "p1", "P1", "x")
+        assertEquals("whoever comes back has their points", 130, back.player("p1")!!.points)
+        assertEquals("a shared place", listOf(1, 1), Referee.standings(room(2)).map { it.first })
+    }
+
     @Test fun nobodyWaitsForWhoLeft() {
         var s = room(3).allReady().ask("p0", Ask.Start(1, 0)).ask("p0", Ask.Done(true)).ask("p1", Ask.Done(true))
         s = Referee.leave(s, "p2", 0)

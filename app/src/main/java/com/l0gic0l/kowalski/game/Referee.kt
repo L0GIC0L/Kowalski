@@ -21,7 +21,7 @@ object Referee {
         if (known != null) return s.copy(players = s.players.map { if (it.id == id) it.copy(name = tidy, face = face.take(16), here = true, lost = false) else it })
         if (!room(s, id)) return s
         val seat = (0 until Show.MOST_PLAYERS).first { n -> s.players.none { it.seat == n } }
-        return s.copy(players = s.players + Player(id, tidy, face.take(16), seat))
+        return s.copy(players = s.players + Player(id, tidy, face.take(16), seat, /* Whoever left between two rounds gets back what they had. */ points = s.bill.sumOf { it.gained[id] ?: 0 }))
     }
 
     fun room(s: Show, id: String): Boolean = s.player(id) != null || !s.locked && s.players.size < Show.MOST_PLAYERS
@@ -78,9 +78,14 @@ object Referee {
             is Ask.Play -> if (s.phase != Phase.SCREEN && s.phase != Phase.VOTE && s.phase != Phase.RESULTS) s else s.copy(cue = ask.cue)
             is Ask.Kick -> if (ask.player == s.host) s else onward(s.copy(players = s.players.filter { it.id != ask.player }, claims = s.claims.filterValues { it != ask.player }, wishes = s.wishes - ask.player), now)
             is Ask.Lock -> s.copy(locked = ask.on)
+            is Ask.Curtain -> if (s.phase != Phase.RESULTS || ask.on && !canEnd(s)) s else s.copy(curtain = ask.on)
+            Ask.Fresh -> if (s.phase != Phase.RESULTS) s else lobby(s).let { l -> l.copy(bill = emptyList(), players = l.players.map { it.copy(points = 0) }) }
             Ask.Lobby -> lobby(s)
         }
     }
+
+    /** One round has its own results, and alone nobody wins. */
+    fun canEnd(s: Show): Boolean = s.phase == Phase.RESULTS && s.bill.size >= 2 && s.players.size >= 2
 
     fun canStart(s: Show): Boolean = s.phase == Phase.LOBBY && s.clip != null && s.clip.parts.isNotEmpty() && s.present.isNotEmpty() && s.present.all { it.ready }
 
@@ -101,7 +106,7 @@ object Referee {
 
     private fun record(s: Show, now: Long) = s.copy(phase = Phase.RECORD, until = deadline(s, now), players = s.players.map { it.copy(done = false, busy = Busy.NOTHING, got = 0) })
 
-    private fun lobby(s: Show) = s.copy(phase = Phase.LOBBY, cast = emptyMap(), words = emptyMap(), surprise = emptyMap(), votes = emptyMap(), cheers = emptyMap(), claims = emptyMap(), wishes = s.wishes.filterKeys { s.player(it)?.here == true }, cue = null, until = null, trouble = null, players = s.players.filter { it.here }.map { it.copy(done = false, gained = 0, timing = 0, seated = false) })
+    private fun lobby(s: Show) = s.copy(phase = Phase.LOBBY, curtain = false, cast = emptyMap(), words = emptyMap(), surprise = emptyMap(), votes = emptyMap(), cheers = emptyMap(), claims = emptyMap(), wishes = s.wishes.filterKeys { s.player(it)?.here == true }, cue = null, until = null, trouble = null, players = s.players.filter { it.here }.map { it.copy(done = false, gained = 0, timing = 0, seated = false) })
 
     /** The next phase, once nobody has to be waited for. */
     private fun onward(s: Show, now: Long): Show = when (s.phase) {
@@ -118,7 +123,7 @@ object Referee {
     private fun results(s: Show): Show = s.copy(phase = Phase.RESULTS, until = null, players = s.players.map { p ->
         val gained = if (p.id in s.cast.values) s.votes.values.count { it == p.id } * VOTE_POINTS + (s.cheers[p.id] ?: 0).coerceAtMost(MOST_CHEERS) * CHEER_POINTS + p.timing else 0
         p.copy(gained = gained, points = p.points + gained)
-    })
+    }).let { r -> r.copy(bill = (r.bill + Act(r.clip?.title.orEmpty(), r.players.filter { it.gained > 0 }.associate { it.id to it.gained }, awards(r).toMap())).takeLast(Show.MOST_ACTS)) }
 
     /** Gives every line to somebody, so that all have about as much to say and nobody is left out while there are lines. */
     fun cast(clip: Clip, players: List<String>, claims: Map<Int, String>, how: Casting, random: Random): Map<Int, String> {
@@ -150,6 +155,22 @@ object Referee {
         }
         return cast
     }
+
+    /** Everybody with their place, the best first. Whoever has as many points shares a place. */
+    fun standings(s: Show): List<Pair<Int, Player>> = s.players.sortedByDescending { it.points }.map { p -> 1 + s.players.count { it.points > p.points } to p }
+
+    /** Who got each honor most often over the evening, and how often. One that nobody leads in is left out. */
+    fun honors(s: Show): List<Triple<String, String, Int>> = s.bill.flatMap { it.honors.keys }.distinct().mapNotNull { title ->
+        val times = s.bill.mapNotNull { it.honors[title] }.filter { s.player(it) != null }.groupingBy { it }.eachCount()
+        times.entries.filter { it.value == times.values.max() }.singleOrNull()?.let { Triple(title, it.key, it.value) }
+    }
+
+    /** The evening in words, to send to somebody. */
+    fun words(s: Show): String = buildString {
+        appendLine("\uD83C\uDFAD ${s.name}")
+        for ((place, p) in standings(s)) appendLine("$place. ${p.face} ${p.name}: ${p.points}")
+        if (s.bill.isNotEmpty()) { appendLine(); appendLine("We dubbed:"); s.bill.forEach { appendLine("\u2022 ${it.title}") } }
+    }.trim()
 
     /** Small honors for the end of a round, by player. */
     fun awards(s: Show): List<Pair<String, String>> = buildList {
