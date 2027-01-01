@@ -342,7 +342,7 @@ class PhoneTest {
             while ("Play again" !in seen && android.os.SystemClock.elapsedRealtime() < until) {
                 val nodes = phone.uiAutomation.windows.flatMap { all(it.root) }
                 // The row of the dub that plays is the selected one, which Android may also call checked.
-                nodes.filter { it.isSelected || it.isChecked }.flatMap { all(it) }.firstNotNullOfOrNull { Regex("Dub \d").find("${it.text} ${it.contentDescription}")?.value }?.let { if (it !in seen) seen += it }
+                nodes.filter { it.isSelected || it.isChecked }.flatMap { all(it) }.firstNotNullOfOrNull { Regex("Dub [12]").find("${it.text} ${it.contentDescription}")?.value }?.let { if (it !in seen) seen += it }
                 if (nodes.any { it.contentDescription?.toString() == "Play again" }) seen += "Play again"
                 delay(200)
             }
