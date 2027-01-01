@@ -20,6 +20,7 @@ import com.l0gic0l.kowalski.game.Phase
 import com.l0gic0l.kowalski.game.ScriptMode
 import com.l0gic0l.kowalski.game.Show
 import com.l0gic0l.kowalski.net.Files
+import com.l0gic0l.kowalski.post.Desk
 import com.l0gic0l.kowalski.net.Seat
 import com.l0gic0l.kowalski.sound.Decoder
 import com.l0gic0l.kowalski.sound.Clean
@@ -82,6 +83,8 @@ data class Booth(
     val behind: Map<Int, Int> = emptyMap(),
     /** Lines with a recording from before the one that counts. */
     val older: Set<Int> = emptySet(),
+    /** Lines of which an earlier recording goes to the outtakes. */
+    val outs: Set<Int> = emptySet(),
     /** Counts every change of a recording, as nothing else here may tell one from the next. */
     val change: Int = 0,
     /** Recordings of an earlier time are back. */
@@ -111,6 +114,10 @@ class Session(
     @Volatile private var takes = emptyMap<Int, Take>()
     /** What the last recording of each line took the place of. */
     private var olds = emptyMap<Int, Take>()
+    /** Recordings that are not in the dub and that the player gives away. */
+    private var outs = emptyMap<Int, Take>()
+    /** Alone at a request nobody is there to show outtakes to. */
+    val outtakes: Boolean get() = seat !is Desk
     /** The loudest of short pieces of all takes, to draw. */
     private val drawn = MutableStateFlow(FloatArray(0))
     val wave: StateFlow<FloatArray> = drawn.asStateFlow()
@@ -138,6 +145,9 @@ class Session(
     private val finished = MutableStateFlow<File?>(null)
     val dub: StateFlow<File?> = finished.asStateFlow()
     /** The dub on the shelf, once it is one file that can be shared. */
+    /** The video of the outtakes. */
+    private val reeled = MutableStateFlow<File?>(null)
+    val reel: StateFlow<File?> = reeled.asStateFlow()
     private val shelved = MutableStateFlow<Dub?>(null)
     val saved: StateFlow<Dub?> = shelved.asStateFlow()
 
@@ -150,8 +160,13 @@ class Session(
         scope.launch { seat.show.filterNotNull().map { it.clip }.distinctUntilChanged { a, b -> a?.footage == b?.footage && a?.id == b?.id }.collect { clip -> fetching?.cancel(); pictures.value = null; bedFile.value = null; ground = null; if (clip != null) fetch(clip) } }
         scope.launch { seat.show.filterNotNull().map { it.round to it.phase }.distinctUntilChanged().collect { enter() } }
         scope.launch {
-            seat.show.filterNotNull().map { it.cue to (it.phase >= Phase.SCREEN) }.distinctUntilChanged().collectLatest { (cue, on) ->
+            seat.show.filterNotNull().map { Triple(it.cue, it.phase >= Phase.SCREEN, it.outtakes) }.distinctUntilChanged().collectLatest { (cue, on, outtakes) ->
                 if (!on) return@collectLatest
+                if (outtakes != null) {
+                    projector.load(reeled.filterNotNull().first())
+                    projector.volume = if (seat.hosting || prefs.now.everyPhone) 1f else 0f
+                    return@collectLatest projector.follow(outtakes, seat::now)
+                }
                 val file = finished.filterNotNull().first()
                 projector.load(pictures.filterNotNull().first(), file)
                 seat.ask(Ask.Seated(seat.show.value?.round ?: 0))
@@ -164,7 +179,9 @@ class Session(
         // The others see who records and how far everyone is.
         scope.launch { state.map { b -> (when (b.doing) { Doing.COUNTING, Doing.RECORDING -> Busy.RECORDING; Doing.PLAYING -> Busy.LISTENING; else -> Busy.NOTHING }) to b.recorded.size }.distinctUntilChanged().collect { (busy, got) -> if (seat.show.value?.phase == Phase.RECORD) seat.ask(Ask.State(busy, got)) } }
         scope.launch { seat.show.filterNotNull().map { s -> s.until?.takeIf { s.phase == Phase.RECORD && s.waiting.any { it.id == seat.me } && (s.turn == null || s.turn?.id == seat.me) } }.distinctUntilChanged().collectLatest { if (it != null) handInAt(it) } }
+        scope.launch { seat.show.filterNotNull().map { it.round to it.reel }.distinctUntilChanged().collectLatest { (round, made) -> if (made && !seat.hosting) collectReel(round) } }
         if (seat.hosting) {
+            scope.launch { seat.show.filterNotNull().map { it.outtakes }.distinctUntilChanged().collectLatest { if (it != null) { atTheEnd(); seat.ask(Ask.Outtakes(null)) } } }
             scope.launch { seat.show.filterNotNull().map { it.round to it.phase }.distinctUntilChanged().collectLatest { (_, phase) -> if (phase == Phase.SCREEN) premiere() } }
             scope.launch { seat.show.filterNotNull().map { it.until }.distinctUntilChanged().collectLatest { if (it != null) goOnAt(it) } }
         }
@@ -191,9 +208,14 @@ class Session(
         finished.filterNotNull().first()
         withTimeoutOrNull(12_000) { seat.show.first { s -> s!!.present.all { it.seated } } }
         if (seat.show.value?.cue == null) screen(true, 0)
-        var over = 0
-        while (over < 10) { delay(250); over = if (seat.show.value?.cue?.on == true && projector.ended) over + 1 else 0 }
+        atTheEnd { seat.show.value?.cue?.on == true }
         seat.ask(Ask.Next(seat.now()))
+    }
+
+    /** Returns a moment after what plays has come to its end, [on] purpose. */
+    private suspend fun atTheEnd(on: () -> Boolean = { true }) {
+        var over = 0
+        while (over < 10) { delay(250); over = if (on() && projector.ended) over + 1 else 0 }
     }
 
     /** Gets the clip onto this phone: from here if it is there, or else from YouTube, or else from the host. */
@@ -274,6 +296,8 @@ class Session(
         kept = emptyMap()
         tape = FloatArray(0)
         olds = emptyMap()
+        outs = emptyMap()
+        reeled.value = null
         drawn.value = FloatArray(0)
         state.value = Booth()
         finished.value = null
@@ -470,6 +494,13 @@ class Session(
         }
     }
 
+    /** Gives the recording from before the one that counts for [line] to the outtakes, or takes it back. */
+    fun giveAway(line: Line) {
+        val old = olds[line.id]
+        if (line.id in outs) outs = outs - line.id else if (old != null && outs.size < Show.MOST_OUTS) outs = outs + (line.id to old)
+        state.update { it.copy(outs = outs.keys) }
+    }
+
     /**
      * What is heard while [lines] are recorded: the clip as it came up to [speak], and then what will be behind the voice, with what
      * the player has said already at the same time. They speak to that like to somebody else.
@@ -609,13 +640,27 @@ class Session(
             val wav = File(box, "mine.wav")
             withContext(Dispatchers.Default) { voice(show, surprise = true, wav) }
             patiently { seat.put(Files.take(show.round, seat.me), wav) }
+            val given = handOuts(show)
             // Said again if it was lost on the way, as the others wait for it.
             repeat(5) {
-                seat.ask(Ask.Done(true, state.value.timing, state.value.behind))
+                seat.ask(Ask.Done(true, state.value.timing, state.value.behind, given))
                 if (withTimeoutOrNull(4_000) { seat.show.first { s -> s?.phase != Phase.RECORD || s.round != show.round || s.player(seat.me)?.done == true } } != null) return@run
             }
             throw Trouble("The host does not answer. Hand it in once more.")
         }
+    }
+
+    /** Hands in what goes to the outtakes, and says which lines that are. The show goes on without them if that fails. */
+    private suspend fun handOuts(show: Show): Set<Int> {
+        val some = outs
+        val clip = show.clip ?: return emptySet()
+        if (some.isEmpty()) return emptySet()
+        val wav = File(box, "outs.wav")
+        return try {
+            withContext(Dispatchers.Default) { Mixer.voice(clip, show.linesOf(seat.me).filter { it.id in some }, some, emptyMap(), emptyList(), 0, wav, clean = prefs.now.clean) }
+            seat.put(Files.outs(show.round, seat.me), wav)
+            some.keys
+        } catch (e: IOException) { Journal.note("Session", "Without outtakes: $e"); emptySet() } finally { wav.delete() }
     }
 
     /** Tries [f] again a few times, as the Wi-Fi of a phone can be gone for a moment. */
@@ -639,7 +684,7 @@ class Session(
                 wav.delete()
                 seat.ask(Ask.Mixed())
                 finished.value = to
-                keep(show, video, to)
+                keep(show, video, to) { makeReel(show, clip, video, g) }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Journal.note("Session", "The mix failed: $e")
@@ -662,7 +707,7 @@ class Session(
     }
 
     /** Makes one file of the pictures and the [sound] for the shelf, while the premiere begins. It is finished even if the player leaves. */
-    private fun keep(show: Show, video: File, sound: File) {
+    private fun keep(show: Show, video: File, sound: File, then: suspend () -> Unit = {}) {
         val clip = show.clip ?: return
         val used = drafts?.find(keyOf(clip))?.at
         scope.launch(NonCancellable) {
@@ -670,7 +715,7 @@ class Session(
             val poster = File(box, "poster-${show.round}.jpg")
             try {
                 studio.join(video, sound, file)
-                val dub = Dub("${clip.footage}-${System.currentTimeMillis()}", clip.title, show.players.filter { it.id in show.cast.values }.map { "${it.face} ${it.name}" }, System.currentTimeMillis(), clip.length, captionsOf(show), show.evening?.filter { it.isLetterOrDigit() || it == '-' }?.take(40)?.ifEmpty { null }, show.name)
+                val dub = Dub("${clip.footage}-${System.currentTimeMillis()}", clip.title, show.players.filter { it.id in show.cast.values }.map { "${it.face} ${it.name}" }, System.currentTimeMillis(), clip.length, captionsOf(show), eveningOf(show), show.name)
                 runCatching { studio.poster(file, clip.length, poster) }
                 withContext(Dispatchers.IO) { shelf.add(dub, file, poster) }
                 // Only now is there nothing left to lose. The next round may have recorded something for the same clip already.
@@ -680,8 +725,53 @@ class Session(
                 Journal.note("Session", "The dub did not get onto the shelf: $e")
                 state.update { it.copy(trouble = "The dub could not be saved on this phone.") }
             } finally { withContext(Dispatchers.IO) { file.delete(); poster.delete() } }
+            // One after the other, as phones have few encoders.
+            then()
         }
     }
+
+    /** The host makes one video of the outtakes, while the others watch the dub. */
+    private suspend fun makeReel(show: Show, clip: Clip, video: File, ground: File) {
+        val pieces = Reel.pieces(show).filter { File(box, Files.outs(show.round, it.player)).exists() }
+        if (show.outs.isEmpty()) return
+        val wav = File(box, "reel-${show.round}.wav")
+        val file = File(box, "${Files.reel(show.round)}.mp4")
+        val made = try {
+            if (pieces.isEmpty()) throw IOException("No takes")
+            withContext(Dispatchers.Default) { Reel.sound(pieces, File(box, "piece.wav"), wav) { p, to -> Mixer.mix(ground, listOf(File(box, Files.outs(show.round, p.player))), to, p.from..p.to, Mixer.behind(clip)) } }
+            studio.reel(video, pieces.map { it.from..it.to }, wav, file)
+            if (seat.show.value?.round == show.round) reeled.value = file
+            shelveReel(show, file)
+            true
+        } catch (e: IOException) { Journal.note("Session", "No outtakes: $e"); false } finally { withContext(Dispatchers.IO) { wav.delete() } }
+        seat.ask(Ask.Reel(show.round, made))
+    }
+
+    /** A guest fetches the outtakes. */
+    private suspend fun collectReel(round: Int) {
+        val show = seat.show.value ?: return
+        val to = File(box, "${Files.reel(round)}.mp4")
+        try {
+            patiently { seat.get(Files.reel(round), to) }
+            reeled.value = to
+            shelveReel(show, to)
+        } catch (e: IOException) { Journal.note("Session", "The outtakes did not come: $e") }
+    }
+
+    /** Keeps the outtakes beside the dubs of the evening. */
+    private suspend fun shelveReel(show: Show, file: File) {
+        val clip = show.clip ?: return
+        val length = studio.length(file).takeIf { it > 0 } ?: throw Trouble("The outtakes do not play on this phone.")
+        val poster = File(box, "poster-reel-${show.round}.jpg")
+        runCatching { studio.poster(file, length, poster) }
+        val now = System.currentTimeMillis()
+        withContext(Dispatchers.IO + NonCancellable) {
+            shelf.add(Dub("${clip.footage}-$now", "Outtakes: ${clip.title}", Reel.pieces(show).mapNotNull { show.player(it.player) }.distinct().map { "${it.face} ${it.name}" }, now, length, emptyList(), eveningOf(show), show.name), file, poster)
+            poster.delete()
+        }
+    }
+
+    private fun eveningOf(show: Show) = show.evening?.filter { it.isLetterOrDigit() || it == '-' }?.take(40)?.ifEmpty { null }
 
     /** The host starts or stops the screening on all phones. */
     fun screen(on: Boolean, from: Long = projector.position) {
@@ -689,6 +779,9 @@ class Session(
         // A moment ahead, so that every phone is ready in time.
         seat.ask(Ask.Play(Cue(seat.now() + if (on) 1_200 else 0, start, on)))
     }
+
+    /** The host shows the outtakes on all phones, or goes back to the results. */
+    fun showOuttakes(on: Boolean) = seat.ask(Ask.Outtakes(if (on) Cue(seat.now() + 1_200, 0, true) else null))
 
     /** Ends this player's part. What was recorded last may not be on the disk yet, and is written unless [done], when it has been handed in. */
     fun close(done: Boolean = false) {

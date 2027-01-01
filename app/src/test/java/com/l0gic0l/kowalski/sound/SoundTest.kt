@@ -292,4 +292,19 @@ class SoundTest {
         assertTrue(Mixer.timing(own, take(0, 5000), 6000) < 20)
         assertEquals(0, Mixer.timing(own, ShortArray(samples(6000)), 6000))
     }
+
+    @Test fun outtakesFollowEachOther() {
+        val clip = Clip("c", "", lines = emptyList(), start = 0, end = 20_000)
+        val show = com.l0gic0l.kowalski.game.Show("s", "a", clip = clip.copy(lines = listOf(Line(0, 9_000, 10_000, "", 0), Line(1, 300, 1_000, "", 0), Line(2, 19_500, 20_000, "", 0), Line(3, 5_000, 6_000, "", 0))), cast = mapOf(0 to "a", 1 to "b", 2 to "a", 3 to "b"), outs = setOf(0, 1, 2))
+        val pieces = com.l0gic0l.kowalski.play.Reel.pieces(show)
+        assertEquals(listOf(Triple("b", 0L, 1_900L), Triple("a", 8_100L, 10_900L), Triple("a", 18_600L, 20_000L)), pieces.map { Triple(it.player, it.from, it.to) })
+        val to = temp()
+        // Each piece is as loud as its place in the clip, so that it can be told where a sound came from.
+        com.l0gic0l.kowalski.play.Reel.sound(pieces, temp(), to) { p, f -> Wav.write(f, Pcm(2, ShortArray(samples(20_000) * 2) { i -> if (i / 2 in samples(p.from) until samples(p.to)) (i / 2 / 441 * 10).toShort() else 30_000 })) }
+        val x = Wav.read(to)
+        assertEquals(samples(1_900) + samples(10_900) - samples(8_100) + samples(20_000) - samples(18_600), x.frames)
+        fun at(ms: Long) = x.data[samples(ms) * 2] / 10 * 10L
+        assertEquals(1_000f, at(1_000).toFloat(), 20f); assertEquals(8_100f + 500, at(2_400).toFloat(), 20f); assertEquals(18_600f + 500, at(5_200).toFloat(), 20f)
+        assertEquals("no click at a cut", 0f, x.data[samples(1_900) * 2].toFloat(), 250f)
+    }
 }

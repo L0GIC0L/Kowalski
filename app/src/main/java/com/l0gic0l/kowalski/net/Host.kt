@@ -81,8 +81,8 @@ class Host(name: String, face: String, key: String, private val box: File, priva
                 is Msg.Put -> {
                     val id = tokens[first.token]
                     val round = state.value?.round ?: 0
-                    // Each guest may only hand in their own take, and only one of a sensible size.
-                    if (id == null || first.name != Files.take(round, id) || first.size !in 44..Wav.MOST_BYTES) wire.send(Msg.No("That file is not wanted."))
+                    // Each guest may only hand in their own takes, and only one of a sensible size.
+                    if (id == null || first.name != Files.take(round, id) && first.name != Files.outs(round, id) || first.size !in 44..Wav.MOST_BYTES) wire.send(Msg.No("That file is not wanted."))
                     else { wire.readFile(File(box, first.name), first.size); wire.send(Msg.Sent(first.size)) }
                 }
                 else -> Unit

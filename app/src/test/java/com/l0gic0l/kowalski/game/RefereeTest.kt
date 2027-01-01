@@ -196,4 +196,27 @@ class RefereeTest {
         assertEquals(setOf("p0", "p1"), on.cast.values.toSet())
         assertEquals("the host needs it", Phase.LOBBY, room(2).ask("p0", Ask.Pick(clip, true)).ask("p1", Ask.Part(clip.footage, 1f)).ask("p0", Ask.Start(1, 0, without = true)).phase)
     }
+
+    @Test fun outtakesAreGivenAndShown() {
+        val s = room(3).allReady().ask("p0", Ask.Start(1, 0))
+        val mine = s.linesOf("p1").map { it.id }.toSet()
+        val others = s.cast.filterValues { it != "p1" }.keys
+        val given = s.ask("p1", Ask.Done(true, outs = mine + others))
+        assertEquals("only of one's own lines", mine.take(Show.MOST_OUTS).toSet(), given.outs)
+        assertEquals("handed in again without any", emptySet<Int>(), given.ask("p1", Ask.Done(false)).ask("p1", Ask.Done(true)).outs)
+        val all = given.ask("p0", Ask.Done(true)).ask("p2", Ask.Done(true))
+        assertEquals(given.outs, all.outs)
+        assertEquals("not before there is a dub", all, all.ask("p0", Ask.Reel(all.round, true)))
+        val screen = all.ask("p0", Ask.Mixed())
+        assertEquals("only the host's phone makes it", screen, screen.ask("p1", Ask.Reel(screen.round, true)))
+        assertEquals(screen, screen.ask("p0", Ask.Reel(screen.round - 1, true)))
+        assertEquals("without a reel there are none", emptySet<Int>(), screen.ask("p0", Ask.Reel(screen.round, false)).outs)
+        val made = screen.ask("p0", Ask.Reel(screen.round, true))
+        val cue = Cue(5, 0, true)
+        assertEquals("not during the dub", null, made.ask("p0", Ask.Outtakes(cue)).outtakes)
+        val results = made.ask("p0", Ask.Next(0)).ask("p0", Ask.Next(0))
+        assertEquals(Phase.RESULTS, results.phase)
+        assertEquals(cue, results.ask("p0", Ask.Outtakes(cue)).outtakes)
+        for (next in listOf(Ask.Lobby, Ask.Again(2, 0))) results.ask("p0", Ask.Outtakes(cue)).ask("p0", next).let { assertEquals(Triple(emptySet<Int>(), false, null), Triple(it.outs, it.reel, it.outtakes)) }
+    }
 }

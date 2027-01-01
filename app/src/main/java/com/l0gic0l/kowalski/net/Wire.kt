@@ -99,6 +99,10 @@ object Files {
     fun video(footage: String) = "video-$footage"
     fun bed(clip: String) = "bed-$clip"
     fun take(round: Int, player: String) = "take-$round-$player"
+    /** The takes that a player gives to the outtakes, each at its place in the clip. */
+    fun outs(round: Int, player: String) = "outs-$round-$player"
+    /** The video of the outtakes. */
+    fun reel(round: Int) = "reel-$round"
     /** The sound of the finished dub. The pictures are on every phone already. */
     fun dub(round: Int) = "dub-$round"
 }

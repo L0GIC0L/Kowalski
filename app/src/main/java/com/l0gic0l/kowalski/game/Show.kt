@@ -92,6 +92,12 @@ data class Show(
     val curtain: Boolean = false,
     /** Names the evening from its first round on, so that its dubs are kept together. */
     val evening: String? = null,
+    /** Lines with a take that did not make it into the dub and that its player gives away to laugh about. */
+    val outs: Set<Int> = emptySet(),
+    /** The reel of those is ready on the host's phone. */
+    val reel: Boolean = false,
+    /** While the reel is shown after the dub. Phones with an older version know nothing of it and stay at the results. */
+    val outtakes: Cue? = null,
 ) {
     fun player(id: String?): Player? = players.firstOrNull { it.id == id }
     val present: List<Player> get() = players.filter { it.here }
@@ -112,6 +118,8 @@ data class Show(
         const val LONGEST_SCENE = 200
         /** Beyond this the oldest rounds are no longer on the bill. Their points stay. */
         const val MOST_ACTS = 40
+        /** As many takes one player can give to the outtakes in a round. */
+        const val MOST_OUTS = 3
     }
 }
 
@@ -123,7 +131,7 @@ sealed interface Ask {
     @Serializable @SerialName("wish") data class Wish(val clip: Clip?) : Ask
     @Serializable @SerialName("part") data class Part(val footage: String, val part: Float, val trouble: String? = null) : Ask
     @Serializable @SerialName("write") data class Write(val line: Int, val text: String) : Ask
-    @Serializable @SerialName("done") data class Done(val on: Boolean, val timing: Int = 0, /** How loud the clip is behind the lines of the player, in percent, where they changed it. */ val behind: Map<Int, Int> = emptyMap()) : Ask
+    @Serializable @SerialName("done") data class Done(val on: Boolean, val timing: Int = 0, /** How loud the clip is behind the lines of the player, in percent, where they changed it. */ val behind: Map<Int, Int> = emptyMap(), /** Lines with a take for the outtakes, which was handed in before. */ val outs: kotlin.collections.Set<Int> = emptySet()) : Ask
     /** What the player does in the booth, and how many lines they have. */
     @Serializable @SerialName("state") data class State(val busy: Busy, val got: Int) : Ask
     /** The dub of [round] is on this phone and can begin. */
@@ -142,6 +150,10 @@ sealed interface Ask {
     /** Goes on without waiting for whoever is not done; when they take turns, only without the one whose turn it is. */
     @Serializable @SerialName("next") data class Next(val now: Long) : Lead
     @Serializable @SerialName("mixed") data class Mixed(val trouble: String? = null) : Lead
+    /** The outtakes of [round] are one video now, or could not become one. */
+    @Serializable @SerialName("reel") data class Reel(val round: Int, val made: Boolean) : Lead
+    /** Shows the outtakes on all phones, or goes back to the results. */
+    @Serializable @SerialName("outtakes") data class Outtakes(val cue: Cue?) : Lead
     @Serializable @SerialName("play") data class Play(val cue: Cue?) : Lead
     @Serializable @SerialName("kick") data class Kick(val player: String) : Lead
     @Serializable @SerialName("lock") data class Lock(val on: Boolean) : Lead
