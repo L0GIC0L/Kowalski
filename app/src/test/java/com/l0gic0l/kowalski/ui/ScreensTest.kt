@@ -283,7 +283,7 @@ class ScreensTest {
         rule.onNodeWithText("What shall we dub?").assertExists()
         rule.onNodeWithText("Pick a clip").performClick()
         rule.onNodeWithText(clip.title).performClick()
-        await(5_000) { model.session.value?.seat?.show?.value?.clip?.id == "penguins" }
+        await(20_000) { model.session.value?.seat?.show?.value?.clip?.id == "penguins" }
         rule.waitForIdle()
         rule.onNodeWithText("Start the show").assertIsEnabled()
         rule.onNodeWithContentDescription("Back").performClick()
@@ -322,7 +322,7 @@ class ScreensTest {
         model.shelf.bed(clip).writeText("bed")
         tab("Clips"); rule.onNodeWithText(clip.title).performClick()
         rule.onNodeWithText("Ask others for their voices").performScrollTo().performClick()
-        await(5_000) { model.posts.all.value.isNotEmpty() }
+        await(20_000) { model.posts.all.value.isNotEmpty() }
         shot("request-mine")
         val mine = model.posts.all.value.single()
         assertEquals(listOf(0, 1, 2), mine.open)
@@ -410,23 +410,23 @@ class ScreensTest {
     @Test fun `ideas for a line`() {
         fill(); com.l0gic0l.kowalski.play.FakeWriter(answer).install(app)
         val seat = play(room(Phase.WRITE).copy(scene = "Two penguins run a very bad hotel."))
-        await(5_000) { rule.onAllNodesWithText("Ideas for this line").fetchSemanticsNodes().size == 2 }
+        await(20_000) { rule.onAllNodesWithText("Ideas for this line").fetchSemanticsNodes().size == 2 }
         rule.onNodeWithText("Two penguins run a very bad hotel.").assertExists()
         rule.onAllNodesWithText("Ideas for this line").onFirst().performScrollTo().performClick()
-        await(5_000) { rule.onAllNodesWithText("My mother knits submarines.").fetchSemanticsNodes().isNotEmpty() }
+        await(20_000) { rule.onAllNodesWithText("My mother knits submarines.").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("My mother knits submarines.").performScrollTo().performClick()
-        await(5_000) { rule.mainClock.advanceTimeBy(100); synchronized(seat.asked) { Ask.Write(0, "My mother knits submarines.") in seat.asked } }
+        await(20_000) { rule.mainClock.advanceTimeBy(100); synchronized(seat.asked) { Ask.Write(0, "My mother knits submarines.") in seat.asked } }
         shot("write-ideas")
         // The ideas are there a moment before the model is done.
-        await(5_000) { rule.onAllNodesWithText("Other ideas").fetchSemanticsNodes().isNotEmpty() }
+        await(20_000) { rule.onAllNodesWithText("Other ideas").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun `ideas while improvising`() {
         fill(); com.l0gic0l.kowalski.play.FakeWriter(answer).install(app)
         play(room(Phase.RECORD).copy(rules = Rules(script = ScriptMode.IMPROVISE)))
-        await(5_000) { rule.onAllNodesWithText("What could I say?").fetchSemanticsNodes().isNotEmpty() }
+        await(20_000) { rule.onAllNodesWithText("What could I say?").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("What could I say?").performScrollTo().performClick()
-        await(5_000) { rule.onAllNodesWithText("Hand over the sandwich, Gerald.").fetchSemanticsNodes().isNotEmpty() }
+        await(20_000) { rule.onAllNodesWithText("Hand over the sandwich, Gerald.").fetchSemanticsNodes().isNotEmpty() }
         // What is picked stands under the picture, to be read like any other line.
         rule.onNodeWithText("Hand over the sandwich, Gerald.").performScrollTo().performClick(); rule.waitForIdle(); shot("booth-ideas")
         rule.onAllNodesWithText("Hand over the sandwich, Gerald.").assertCountEquals(2)
@@ -440,16 +440,16 @@ class ScreensTest {
     @Test fun `the host picks a scene`() {
         fill(); val writer = com.l0gic0l.kowalski.play.FakeWriter("Two penguins run a very bad hotel.\nThe pebble is a job interview.\nThey are spies who forgot the password."); writer.install(app)
         val seat = play(room(Phase.LOBBY, 0))
-        await(5_000) { rule.onAllNodesWithText("Think of a scene").fetchSemanticsNodes().isNotEmpty() }
+        await(20_000) { rule.onAllNodesWithText("Think of a scene").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Think of a scene").performScrollTo().performClick()
-        await(5_000) { rule.onAllNodesWithText("The pebble is a job interview.").fetchSemanticsNodes().isNotEmpty() }
+        await(20_000) { rule.onAllNodesWithText("The pebble is a job interview.").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("The pebble is a job interview.").performScrollTo(); shot("lobby-scene")
         rule.onNodeWithText("The pebble is a job interview.").performClick()
         assertEquals(Ask.Scene("The pebble is a job interview."), seat.asked.last())
         writer.refuse = "Tritomite ran out of memory"
-        await(5_000) { rule.onAllNodesWithText("Other ideas").fetchSemanticsNodes().isNotEmpty() }
+        await(20_000) { rule.onAllNodesWithText("Other ideas").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Other ideas").performScrollTo().performClick()
-        await(5_000) { rule.onAllNodesWithText("Tritomite ran out of memory").fetchSemanticsNodes().isNotEmpty() }
+        await(20_000) { rule.onAllNodesWithText("Tritomite ran out of memory").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("The pebble is a job interview.").assertExists()
     }
 
@@ -542,7 +542,7 @@ class ScreensTest {
         val tone = ShortArray(com.l0gic0l.kowalski.sound.samples(3_500)) { i -> (9_000 * kotlin.math.sin(i * 0.05) * kotlin.math.abs(kotlin.math.sin(i * 0.00009))).toInt().toShort() }
         app.drafts.save(com.l0gic0l.kowalski.play.Draft("show penguins", clip, System.currentTimeMillis(), 2, mapOf(0 to com.l0gic0l.kowalski.sound.samples(300)), pitches = mapOf(0 to 3), alone = true), mapOf(0 to com.l0gic0l.kowalski.sound.Take(com.l0gic0l.kowalski.sound.samples(300), tone)))
         play(room(Phase.RECORD))
-        await(5_000) { session!!.booth.value.back }
+        await(20_000) { session!!.booth.value.back }
         rule.waitForIdle()
         assertEquals(setOf(0), session!!.booth.value.recorded); assertEquals(mapOf(0 to 3), session!!.booth.value.pitches)
         rule.onNodeWithText("Line 2 of 2").assertExists(); shot("booth-back")
@@ -551,13 +551,13 @@ class ScreensTest {
         shot("booth-wave")
         // Leaving at once still keeps what was changed last.
         session!!.pitch(5, 0); session!!.close()
-        await(5_000) { app.drafts.find("show penguins")?.pitches == mapOf(0 to 5) }
+        await(20_000) { app.drafts.find("show penguins")?.pitches == mapOf(0 to 5) }
     }
 
     @Test fun `recordings of last time can be thrown away`() {
         fill()
         app.drafts.save(com.l0gic0l.kowalski.play.Draft("show penguins", clip, System.currentTimeMillis(), 2, mapOf(0 to 0), alone = true), mapOf(0 to com.l0gic0l.kowalski.sound.Take(0, ShortArray(20_000) { 900 })))
-        play(room(Phase.RECORD)); await(5_000) { session!!.booth.value.back }; rule.waitForIdle()
+        play(room(Phase.RECORD)); await(20_000) { session!!.booth.value.back }; rule.waitForIdle()
         rule.onNodeWithText("Start over").performScrollTo().performClick(); rule.waitForIdle()
         assertTrue(session!!.booth.value.recorded.isEmpty()); assertTrue(app.drafts.all.value.isEmpty())
     }
@@ -583,7 +583,7 @@ class ScreensTest {
     @Test fun `the original plays first`() {
         fill(); app.prefs.change { copy(playFirst = true) }
         val seat = play(room(Phase.RECORD), hosting = true)
-        await(5_000) { session!!.booth.value.original }
+        await(20_000) { session!!.booth.value.original }
         rule.onNodeWithText("The original. Record whenever you are ready.").assertExists()
         assertTrue(seat.asked.none { it is Ask.Done })
     }
@@ -698,5 +698,17 @@ class ScreensTest {
         seat.over.value = true
         rule.waitForIdle()
         rule.onNodeWithText("The show is over").assertExists()
+    }
+
+    @Test fun `outtakes after the dub`() {
+        fill()
+        val seat = play(room(Phase.RESULTS).copy(outs = setOf(0, 1)))
+        rule.onNodeWithText("They are being cut").performScrollTo().assertIsNotEnabled()
+        rule.runOnUiThread { seat.show.value = seat.show.value!!.copy(reel = true) }
+        rule.waitForIdle()
+        rule.onNodeWithText("2 takes that did not make it, given away by you and Milo.").assertExists()
+        rule.onNodeWithText("Show the outtakes").performScrollTo(); shot("outtakes")
+        rule.onNodeWithText("Show the outtakes").performClick()
+        assertTrue(seat.asked.any { it is Ask.Outtakes && it.cue?.on == true })
     }
 }

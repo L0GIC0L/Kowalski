@@ -83,13 +83,13 @@ fun PremierePage(model: AppModel, session: Session, s: Show) {
             for (f in flying) key(f.id) { Flight(f) { flying.remove(f) } }
         }
         if (s.phase == Phase.SCREEN) ReadAlong(clip.parts, { s.said(it) }, { l -> s.player(s.cast[l.id])?.let { "${it.face} ${it.name}" } }, { l -> s.player(s.cast[l.id])?.seat ?: 0 }, { false }, place, hidden = s.rules.script == ScriptMode.IMPROVISE)
-        Timeline(clip.length, clip.parts, { l -> s.player(s.cast[l.id])?.seat }, place)
+        if (s.outtakes == null) Timeline(clip.length, clip.parts, { l -> s.player(s.cast[l.id])?.seat }, place)
     }, controls = {
         b.trouble?.let { TroubleCard(it) }
         val on = s.cue?.on == true
         val late = s.present.filter { !it.seated }
         if (s.phase == Phase.SCREEN && s.cue == null) Text(if (late.isEmpty()) "Curtain up!" else "It begins once all have the dub. Waiting for ${late.joinToString { if (it.id == seat.me) "you" else it.name }}.", style = MaterialTheme.typography.titleMedium)
-        if (seat.hosting) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (seat.hosting && s.outtakes == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button({ session.screen(!on || session.projector.ended) }, enabled = dub != null, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Icon(if (on) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(8.dp)); Fitting(if (on) "Pause" else if (s.cue == null) "Begin now" else "Play") }
             FilledTonalIconButton({ session.screen(true, 0) }, enabled = dub != null, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Replay, "From the start") }
         } 
@@ -148,6 +148,14 @@ private fun Results(model: AppModel, session: Session, s: Show) {
             Surface(Modifier.fillMaxWidth(), shape = shape, color = MaterialTheme.colorScheme.surfaceContainer) { Box(Modifier.padding(14.dp)) { PersonRow(p) { Text("+${p.gained}", color = MaterialTheme.colorScheme.onSurfaceVariant); RollingText("${p.points}", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)) } } }
         }
         for ((title, who) in Referee.awards(s)) Row(Modifier.padding(horizontal = 8.dp)) { Text(title, Modifier.weight(1f)); Text(s.player(who)?.name.orEmpty(), fontWeight = FontWeight.Bold) }
+    }
+    if (s.outs.isNotEmpty()) Panel {
+        val from = Reel.pieces(s).mapNotNull { s.player(it.player) }.distinct()
+        Text("Outtakes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("${s.outs.size} ${if (s.outs.size == 1) "take" else "takes"} that did not make it, given away by ${from.map { if (it.id == session.seat.me) "you" else it.name }.let { n -> if (n.size < 2) n.joinToString() else n.dropLast(1).joinToString() + " and " + n.last() }}.")
+        if (session.seat.hosting) FilledTonalButton({ session.showOuttakes(s.outtakes == null) }, enabled = s.reel, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
+            Icon(if (s.outtakes == null) Icons.Rounded.TheaterComedy else Icons.Rounded.Stop, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (!s.reel) "They are being cut" else if (s.outtakes == null) "Show the outtakes" else "Back to the results")
+        } else Text(if (!s.reel) "They are being cut." else if (s.outtakes == null) "The host can show them." else "They are on now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     mine?.let { mine -> Panel {
         Text("The dub is on your shelf", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

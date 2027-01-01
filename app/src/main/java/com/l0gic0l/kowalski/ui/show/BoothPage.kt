@@ -163,6 +163,13 @@ fun BoothPage(session: Session, s: Show, muse: Muse) {
             if (b.recorded.isNotEmpty()) { Submit(session, b, mine.size); Text("Saved on this phone until you hand it in", Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (has && b.idle) hint()
             if (has && line.id in b.older) TextButton({ home = true; session.swap(line) }, enabled = b.idle, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Change to the take before") }
+            if (session.outtakes && has && (line.id in b.older || line.id in b.outs)) {
+                val given = line.id in b.outs
+                TextButton({ session.giveAway(line) }, enabled = b.idle && (given || b.outs.size < Show.MOST_OUTS), modifier = Modifier.fillMaxWidth()) {
+                    Icon(if (given) Icons.Rounded.Check else Icons.Rounded.TheaterComedy, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                    Fitting(if (given) "An earlier take is in the outtakes. Take it back" else if (b.outs.size < Show.MOST_OUTS) "Give the take before to the outtakes" else "You gave ${Show.MOST_OUTS} takes to the outtakes")
+                }
+            }
             if (b.recorded.size == mine.size && mine.size > 1) OutlinedButton({ home = false; session.listen() }, enabled = b.idle, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Headphones, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Hear all of it") }
         }
         if (b.back) Panel { Row(verticalAlignment = Alignment.CenterVertically) { Text("Your recordings from last time are back", Modifier.weight(1f)); TextButton({ go(0); session.afresh() }, enabled = b.idle) { Text("Start over") } } }

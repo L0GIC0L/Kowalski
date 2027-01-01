@@ -134,7 +134,7 @@ class PhoneTest {
         lateinit var host: Host
         val hostBox = File(box, "host").apply { mkdirs() }
         val guestBox = File(box, "guest").apply { mkdirs() }
-        host = Host("Ada", "A", "host", hostBox, files = { n -> val round = host.show.value!!.round; when { n == Files.video(clip.footage) -> app.shelf.video(clip); n == Files.dub(round) -> File(hostBox, "$n.m4a"); n.startsWith("take-$round-") -> File(hostBox, n); else -> null } })
+        host = Host("Ada", "A", "host", hostBox, files = { n -> val round = host.show.value!!.round; when { n == Files.video(clip.footage) -> app.shelf.video(clip); n == Files.dub(round) -> File(hostBox, "$n.m4a"); n == Files.reel(round) -> File(hostBox, "$n.mp4"); n.startsWith("take-$round-") -> File(hostBox, n); else -> null } })
         host.open()
         val sockets = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
         val guest = Guest("127.0.0.1", host.port, "Milo", "M", "guest", sockets = { java.net.Socket().also { sockets += it } })
@@ -159,11 +159,25 @@ class PhoneTest {
                     assertEquals(Journal.text().takeLast(2_500), 1, booth.recorded.size)
                 }
                 withTimeout(5_000) { host.show.first { s -> s!!.players.all { it.got == 1 } } }
+                // The second take is the better one, and the first is for laughing.
+                val first = b.seat.show.value!!.linesOf(guest.me).single()
+                b.record(first)
+                assertNull(b.idle().trouble)
+                b.giveAway(first)
+                assertEquals(setOf(first.id), b.booth.value.outs)
                 a.drop(Pad.HORN)
                 a.listen()
                 assertNull(a.idle().trouble)
                 a.submit(); b.submit()
                 premiere(a, b, host)
+                withTimeout(120_000) { guest.show.first { it!!.reel || it.outs.isEmpty() } }
+                assertTrue(Journal.text().takeLast(2_500), guest.show.value!!.reel)
+                withTimeout(60_000) { b.reel.first { it != null } }
+                check(b.reel.value!!, 3_300)
+                withTimeout(30_000) { host.show.first { it?.phase == Phase.RESULTS } }
+                a.showOuttakes(true)
+                withTimeout(10_000) { guest.show.first { it!!.outtakes != null } }
+                withTimeout(60_000) { guest.show.first { it!!.outtakes == null } }
 
                 host.ask(Ask.Lobby)
                 host.ask(Ask.Set(Rules(turns = true)))
@@ -185,9 +199,11 @@ class PhoneTest {
                 premiere(a, b, host)
                 a.close(); b.close()
             }
-            withTimeout(30_000) { app.shelf.dubs.first { it.size == dubs + 4 } }
-            for (d in app.shelf.dubs.value.take(4)) check(app.shelf.video(d), 10_000)
-            val evening = app.shelf.dubs.value.take(4).map { it.evening }.distinct().single()
+            withTimeout(30_000) { app.shelf.dubs.first { it.size == dubs + 6 } }
+            val new = app.shelf.dubs.value.take(6)
+            for (d in new) check(app.shelf.video(d), if (d.title.startsWith("Outtakes")) 3_300 else 10_000)
+            assertEquals(2, new.count { it.title.startsWith("Outtakes") })
+            val evening = new.map { it.evening }.distinct().single()
             assertTrue("both rounds are one evening: $evening", evening != null)
         } finally { guest.close(); host.close() }
     }

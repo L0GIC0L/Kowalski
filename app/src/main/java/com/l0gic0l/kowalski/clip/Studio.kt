@@ -53,6 +53,13 @@ class Studio(private val context: Context) {
         ).build(), to, "The dub could not be put together on this phone.", onPart,
     )
 
+    /** The [pieces] of [video], in ms, one after the other, with [sound] for all of them. */
+    suspend fun reel(video: File, pieces: List<LongRange>, sound: File, to: File) = export(
+        Composition.Builder(
+            EditedMediaItemSequence.withVideoFrom(pieces.map { p -> EditedMediaItem.Builder(MediaItem.Builder().setUri(video.toUri()).setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setStartPositionMs(p.first).setEndPositionMs(p.last).build()).build()).setRemoveAudio(true).build() }),
+            EditedMediaItemSequence.withAudioFrom(listOf(EditedMediaItem.Builder(MediaItem.fromUri(sound.toUri())).setRemoveVideo(true).build())),
+        ).build(), to, "The outtakes could not be put together on this phone.") { }
+
     /** The [video] with its words on the picture. */
     suspend fun word(video: File, captions: List<Caption>, to: File, onPart: (Float) -> Unit = {}) = export(
         Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(listOf(EditedMediaItem.Builder(MediaItem.fromUri(video.toUri())).setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(Titles(captions)))))).build()))).build(),

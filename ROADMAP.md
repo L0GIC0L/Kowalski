@@ -11,14 +11,13 @@ The host's phone has the only true state of a show, and phones with an older ver
   and the list of clips that were played. Points come back with whoever comes back.
 - **3.6.0, the whole programme.** The dubs of one evening are kept together on the shelf and can be played one after the
   other, as one screening.
+- **3.7.0, outtakes.** A take that was recorded again can be given away, and is shown after the dub with the others.
 
 ## Next
 
-1. **3.7.0, outtakes.** Takes that were recorded again are not lost at the premiere: a short reel of the ones that players
-   choose to give away, after the dub.
-2. **3.8.0, more to win.** Honors for the best use of effects, the boldest pitch and the funniest new line, the last
+1. **3.8.0, more to win.** Honors for the best use of effects, the boldest pitch and the funniest new line, the last
    one by vote.
-3. **3.9.0, teams.** Two casts dub the same clip, both dubs are shown, and everybody votes for one.
+2. **3.9.0, teams.** Two casts dub the same clip, both dubs are shown, and everybody votes for one.
 
 ## Later, or maybe
 
