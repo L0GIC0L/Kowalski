@@ -45,10 +45,13 @@ fun Ideas(key: String, label: String, think: (List<String>) -> Flow<List<String>
     var seen by rememberSaveable(key) { mutableStateOf(emptyList<String>()) }
     var trouble by remember(key) { mutableStateOf<String?>(null) }
     var job by remember(key) { mutableStateOf<Job?>(null) }
+    // Not told by the job: it may be over before it is kept here, and would then seem to go on for ever.
+    var thinking by remember(key) { mutableStateOf(false) }
     DisposableEffect(key) { onDispose { job?.cancel() } }
     val tick = rememberTick()
     fun ask() {
         trouble = null
+        thinking = true
         val before = seen
         job = scope.launch {
             try {
@@ -57,7 +60,7 @@ fun Ideas(key: String, label: String, think: (List<String>) -> Flow<List<String>
             } catch (e: TritomiteTrouble) {
                 Journal.note("Muse", "No ideas: ${e.message}")
                 trouble = e.message
-            } finally { job = null }
+            } finally { thinking = false }
         }
     }
     Column(modifier.fillMaxWidth().animateContentSize(), Arrangement.spacedBy(8.dp)) {
@@ -73,7 +76,7 @@ fun Ideas(key: String, label: String, think: (List<String>) -> Flow<List<String>
             Surface({ tick(); onTake(i) }, Modifier.fillMaxWidth(), enabled = enabled, shape = corner(16.dp), color = color, content = words)
         }
         trouble?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        if (job != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (thinking) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LoadingIndicator(Modifier.size(32.dp))
             Text("Thinking. The first time takes longer.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton({ job?.cancel() }) { Text("Stop") }
