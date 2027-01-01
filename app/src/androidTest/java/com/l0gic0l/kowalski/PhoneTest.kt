@@ -335,17 +335,19 @@ class PhoneTest {
         try {
             phone.runOnMainSync { page.setContent { com.l0gic0l.kowalski.ui.theme.KowalskiTheme(app.prefs.now) { com.l0gic0l.kowalski.ui.dubs.ProgrammeScreen(androidx.lifecycle.viewmodel.compose.viewModel(page), "row") {} } } }
             phone.uiAutomation.serviceInfo = phone.uiAutomation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
-            fun all(n: android.view.accessibility.AccessibilityNodeInfo?): List<android.view.accessibility.AccessibilityNodeInfo> = if (n == null) emptyList() else listOf(n) + (0 until n.childCount).flatMap { all(n.getChild(it)) }
+            // Each is asked anew, as the app reports no changes to this test, and what was read before would be read again.
+            fun all(n: android.view.accessibility.AccessibilityNodeInfo?): List<android.view.accessibility.AccessibilityNodeInfo> = if (n == null || !n.refresh()) emptyList() else listOf(n) + (0 until n.childCount).flatMap { all(n.getChild(it)) }
             val seen = mutableListOf<String>()
             val until = android.os.SystemClock.elapsedRealtime() + 90_000
             while ("Play again" !in seen && android.os.SystemClock.elapsedRealtime() < until) {
                 val nodes = phone.uiAutomation.windows.flatMap { all(it.root) }
-                // The row of the dub that plays is the selected one.
-                nodes.filter { it.isSelected }.flatMap { all(it) }.mapNotNull { it.text?.toString() }.firstOrNull { it.startsWith("Dub ") }?.let { if (it !in seen) seen += it }
+                // The row of the dub that plays is the selected one, which Android may also call checked.
+                nodes.filter { it.isSelected || it.isChecked }.flatMap { all(it) }.firstNotNullOfOrNull { Regex("Dub \d").find("${it.text} ${it.contentDescription}")?.value }?.let { if (it !in seen) seen += it }
                 if (nodes.any { it.contentDescription?.toString() == "Play again" }) seen += "Play again"
                 delay(200)
             }
-            assertEquals(Journal.text().takeLast(1_500), listOf("Dub 1", "Dub 2", "Play again"), seen)
+            val last = phone.uiAutomation.windows.flatMap { all(it.root) }.filter { it.packageName == app.packageName }.joinToString { "${it.className}: ${it.text}/${it.contentDescription}/${it.isSelected}/${it.isChecked}" }
+            assertEquals(last, listOf("Dub 1", "Dub 2", "Play again"), seen)
         } finally {
             phone.runOnMainSync { page.finish() }
             app.shelf.dubs.value.filter { it.evening == "row" }.forEach(app.shelf::delete)
