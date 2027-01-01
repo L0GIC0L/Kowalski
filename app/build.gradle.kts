@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.l0gic0l.kowalski"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "3.5.0"
+        versionCode = 10
+        versionName = "3.6.0"
         manifestPlaceholders["label"] = "@string/app_name"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

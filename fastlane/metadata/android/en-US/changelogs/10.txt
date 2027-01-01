@@ -1,0 +1,5 @@
+- The dubs of one evening are kept together under Dubs, in the order you played them
+- "Play all" shows the whole evening in a row, each dub with its title and voices before it
+- Skip to the next dub, or touch any of them to begin there
+
+Evenings are kept together from this version on. If the host's phone has an older version, its dubs stay single.

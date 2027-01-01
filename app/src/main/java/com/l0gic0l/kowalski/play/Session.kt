@@ -670,7 +670,7 @@ class Session(
             val poster = File(box, "poster-${show.round}.jpg")
             try {
                 studio.join(video, sound, file)
-                val dub = Dub("${clip.footage}-${System.currentTimeMillis()}", clip.title, show.players.filter { it.id in show.cast.values }.map { "${it.face} ${it.name}" }, System.currentTimeMillis(), clip.length, captionsOf(show))
+                val dub = Dub("${clip.footage}-${System.currentTimeMillis()}", clip.title, show.players.filter { it.id in show.cast.values }.map { "${it.face} ${it.name}" }, System.currentTimeMillis(), clip.length, captionsOf(show), show.evening?.filter { it.isLetterOrDigit() || it == '-' }?.take(40)?.ifEmpty { null }, show.name)
                 runCatching { studio.poster(file, clip.length, poster) }
                 withContext(Dispatchers.IO) { shelf.add(dub, file, poster) }
                 // Only now is there nothing left to lose. The next round may have recorded something for the same clip already.

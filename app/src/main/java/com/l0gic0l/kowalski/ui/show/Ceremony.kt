@@ -53,6 +53,7 @@ internal fun Ceremony(model: AppModel, session: Session, s: Show) {
                 if (best != null) Text("${best.face} ${best.name}", fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
+        Text("The dubs of this evening are kept together under Dubs, where you can watch them in a row.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FilledTonalButton({ model.shareWords(Referee.words(s)) }, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Share the evening") }
     }
 }

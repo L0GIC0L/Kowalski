@@ -14,7 +14,29 @@ data class Caption(val from: Long, val to: Long, val text: String, val who: Int?
 
 /** A finished dub. */
 @Serializable
-data class Dub(val id: String, val title: String, val cast: List<String> = emptyList(), val made: Long = 0, val length: Long = 0, val captions: List<Caption> = emptyList())
+data class Dub(val id: String, val title: String, val cast: List<String> = emptyList(), val made: Long = 0, val length: Long = 0, val captions: List<Caption> = emptyList(),
+    /** What the evening goes by that it was made on, and whose show that was. */
+    val evening: String? = null, val show: String? = null)
+
+/** What was dubbed on one evening, in the order it was played. */
+data class Programme(val id: String, val show: String, val dubs: List<Dub>) {
+    val length: Long get() = dubs.sumOf { it.length }
+    val made: Long get() = dubs.last().made
+}
+
+/** Evenings with more than one dub, and between them the dubs that stand alone. The newest is first. */
+fun List<Dub>.byEvening(): List<Pair<Programme?, List<Dub>>> {
+    val evenings = filter { it.evening != null }.groupBy { it.evening!! }.filterValues { it.size > 1 }
+        .mapValues { (id, all) -> all.sortedBy { it.made }.let { Programme(id, it.firstNotNullOfOrNull { d -> d.show }.orEmpty(), it) } }
+    val sections = mutableListOf<Pair<Programme?, List<Dub>>>()
+    for (d in sortedByDescending { it.made }) {
+        val p = evenings[d.evening]
+        if (p != null) { if (sections.none { it.first == p }) sections += p to p.dubs }
+        else if (sections.isNotEmpty() && sections.last().first == null) sections[sections.lastIndex] = null to sections.last().second + d
+        else sections += null to listOf(d)
+    }
+    return sections
+}
 
 /** The clips and dubs on the phone. Each has a folder of its own with everything that belongs to it. */
 class Shelf(private val clipsAt: File, private val dubsAt: File, /** Holds the pictures of clips that only came along with a room. */ private val guestsAt: File) {

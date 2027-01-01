@@ -79,7 +79,7 @@ object Referee {
             is Ask.Kick -> if (ask.player == s.host) s else onward(s.copy(players = s.players.filter { it.id != ask.player }, claims = s.claims.filterValues { it != ask.player }, wishes = s.wishes - ask.player), now)
             is Ask.Lock -> s.copy(locked = ask.on)
             is Ask.Curtain -> if (s.phase != Phase.RESULTS || ask.on && !canEnd(s)) s else s.copy(curtain = ask.on)
-            Ask.Fresh -> if (s.phase != Phase.RESULTS) s else lobby(s).let { l -> l.copy(bill = emptyList(), players = l.players.map { it.copy(points = 0) }) }
+            Ask.Fresh -> if (s.phase != Phase.RESULTS) s else lobby(s).let { l -> l.copy(bill = emptyList(), evening = null, players = l.players.map { it.copy(points = 0) }) }
             Ask.Lobby -> lobby(s)
         }
     }
@@ -98,7 +98,7 @@ object Referee {
         val clip = s.clip!!
         val cast = cast(clip, s.present.filter { it.ready }.map { it.id }, s.claims, s.rules.casting, random)
         val surprise = if (s.rules.effects == EffectMode.SURPRISE) clip.parts.filter { random.nextInt(100) < 45 }.associate { it.id to Effect.real.random(random) } else emptyMap()
-        val ready = s.copy(cast = cast, surprise = surprise, words = emptyMap(), votes = emptyMap(), cheers = emptyMap(), cue = null, trouble = null, round = s.round + 1, players = s.players.map { it.copy(done = false, gained = 0, timing = 0, seated = false) })
+        val ready = s.copy(cast = cast, surprise = surprise, words = emptyMap(), votes = emptyMap(), cheers = emptyMap(), cue = null, trouble = null, round = s.round + 1, evening = s.evening ?: "${java.lang.Long.toHexString(now)}-${java.lang.Long.toHexString(seed)}", players = s.players.map { it.copy(done = false, gained = 0, timing = 0, seated = false) })
         return if (s.rules.script == ScriptMode.REWRITE) ready.copy(phase = Phase.WRITE, until = deadline(s, now)) else record(ready, now)
     }
 

@@ -187,6 +187,8 @@ class PhoneTest {
             }
             withTimeout(30_000) { app.shelf.dubs.first { it.size == dubs + 4 } }
             for (d in app.shelf.dubs.value.take(4)) check(app.shelf.video(d), 10_000)
+            val evening = app.shelf.dubs.value.take(4).map { it.evening }.distinct().single()
+            assertTrue("both rounds are one evening: $evening", evening != null)
         } finally { guest.close(); host.close() }
     }
 
@@ -318,6 +320,37 @@ class PhoneTest {
         withTimeout(20_000) { while ("isForeground=true" in service()) delay(300) }
         if (Build.VERSION.SDK_INT >= 29) withTimeout(20_000) {
             while (app.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, null, "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?", arrayOf("Request (dub)%"), null)!!.use { it.count } == 0) delay(300)
+        }
+    }
+
+    /** One dub follows the other by itself, and after the last it is over. */
+    @Test fun anEveningPlaysInARow() = runBlocking {
+        val whole = asset("whole.mp4")
+        for (n in 1..2) {
+            val cut = File(box, "row$n.mp4")
+            app.studio.cut(Raw(whole), 3_000, 5_000, false, cut) {}
+            app.shelf.add(com.l0gic0l.kowalski.data.Dub("row$n", "Dub $n", emptyList(), n.toLong(), 2_000, evening = "row", show = "Row"), cut)
+        }
+        val page = phone.startActivitySync(android.content.Intent(phone.targetContext, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        try {
+            phone.runOnMainSync { page.setContent { com.l0gic0l.kowalski.ui.theme.KowalskiTheme(app.prefs.now) { com.l0gic0l.kowalski.ui.dubs.ProgrammeScreen(androidx.lifecycle.viewmodel.compose.viewModel(page), "row") {} } } }
+            phone.uiAutomation.serviceInfo = phone.uiAutomation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+            // Each is asked anew, as the app reports no changes to this test, and what was read before would be read again.
+            fun all(n: android.view.accessibility.AccessibilityNodeInfo?): List<android.view.accessibility.AccessibilityNodeInfo> = if (n == null || !n.refresh()) emptyList() else listOf(n) + (0 until n.childCount).flatMap { all(n.getChild(it)) }
+            val seen = mutableListOf<String>()
+            val until = android.os.SystemClock.elapsedRealtime() + 90_000
+            while ("Play again" !in seen && android.os.SystemClock.elapsedRealtime() < until) {
+                val nodes = phone.uiAutomation.windows.flatMap { all(it.root) }
+                // The row of the dub that plays is the selected one, which Android may also call checked.
+                nodes.filter { it.isSelected || it.isChecked }.flatMap { all(it) }.firstNotNullOfOrNull { Regex("Dub [12]").find("${it.text} ${it.contentDescription}")?.value }?.let { if (it !in seen) seen += it }
+                if (nodes.any { it.contentDescription?.toString() == "Play again" }) seen += "Play again"
+                delay(200)
+            }
+            val last = phone.uiAutomation.windows.flatMap { all(it.root) }.filter { it.packageName == app.packageName }.joinToString { "${it.className}: ${it.text}/${it.contentDescription}/${it.isSelected}/${it.isChecked}" }
+            assertEquals(last, listOf("Dub 1", "Dub 2", "Play again"), seen)
+        } finally {
+            phone.runOnMainSync { page.finish() }
+            app.shelf.dubs.value.filter { it.evening == "row" }.forEach(app.shelf::delete)
         }
     }
 

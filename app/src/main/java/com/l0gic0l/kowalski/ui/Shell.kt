@@ -163,7 +163,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
                             Pages(nav, "stage", motion, { 1 - drift }) { gesture ->
                                 screen("stage", gesture, motion) { StageScreen(model, onClips = { go(Tab.CLIPS) }, onRequest = ::request, onAdd = ::add, onClip = ::edit) { nav.navigate("dub/${it.id}") } }
                                 screen("clips", gesture, motion) { ClipsScreen(model, ::add) { nav.navigate("clip/${it.id}") { launchSingleTop = true } } }
-                                screen("dubs", gesture, motion) { DubsScreen(model, { go(Tab.STAGE) }) { nav.navigate("dub/${it.id}") { launchSingleTop = true } } }
+                                screen("dubs", gesture, motion) { DubsScreen(model, { go(Tab.STAGE) }, { nav.navigate("evening/${it.id}") { launchSingleTop = true } }) { nav.navigate("dub/${it.id}") { launchSingleTop = true } } }
                                 screen("settings", gesture, motion) {
                                     // Beside the list there is always a page.
                                     val page = setting ?: if (pair) SETTINGS_FIRST else null
@@ -173,6 +173,7 @@ private fun Frame(model: AppModel, prefs: UiPrefs, opening: MutableState<Opening
                                 screen("add", gesture, motion) { e -> AddScreen(model, { if (e.resumed) nav.popBackStack() }, ::request) { clip -> if (aside) { model.choose(clip); nav.popBackStack() } else nav.navigate("clip/${clip.id}") { popUpTo("add") { inclusive = true } } } }
                                 screen("clip/{id}", gesture, motion) { e -> EditorScreen(model, e.arguments?.getString("id").orEmpty(), { if (e.resumed) nav.popBackStack() }, { clip -> model.askOthers(clip, ::request) }) { clip -> model.host(alone = false, clip) } }
                                 screen("request/{id}", gesture, motion) { e -> RequestScreen(model, e.arguments?.getString("id").orEmpty(), { if (e.resumed) nav.popBackStack() }, ::edit, ::request) { id -> nav.navigate("dub/$id") { launchSingleTop = true } } }
+                                screen("evening/{id}", gesture, motion) { e -> ProgrammeScreen(model, e.arguments?.getString("id").orEmpty()) { if (e.resumed) nav.popBackStack() } }
                                 screen("dub/{id}", gesture, motion) { e -> DubScreen(model, e.arguments?.getString("id").orEmpty()) { if (e.resumed) nav.popBackStack() } }
                             }
                         }
